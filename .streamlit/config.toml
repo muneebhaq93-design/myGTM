@@ -1,0 +1,10 @@
+# Streamlit reads this file automatically. It sets the "Calm Ocean" colours.
+# The Inter font, cards and spacing are added by gtm/ui.py (apply_theme).
+
+[theme]
+base = "light"
+backgroundColor = "#F5F8FB"           # page background (very light blue-grey)
+secondaryBackgroundColor = "#FFFFFF"  # sidebar, inputs
+primaryColor = "#2563EB"              # buttons, selected items (blue)
+textColor = "#1E293B"                 # main text (dark slate)
+font = "sans serif"

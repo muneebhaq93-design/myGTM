@@ -1,4 +1,4 @@
-# GTM signal dashboard
+# My GTM
 
 A personal tool for a job search in GTM / RevOps. It finds small companies (20-100 people,
 ideally 20-30) in the US, UK, English-speaking EU, Canada and UAE/GCC that are hiring for
@@ -17,8 +17,9 @@ engagement on LinkedIn in a Streamlit dashboard.
 ## Layout
 - `gtm/db.py` SQLite schema and helpers (data/pipeline.db, not committed)
 - `gtm/sources/ats.py` job board fetchers; `gtm/sources/funding.py` funding RSS parser
-- `gtm/scoring.py` 0-100 score; `gtm/cli.py` commands (`python -m gtm --help`)
-- `app.py` Streamlit dashboard; `config.yaml` keywords, regions, job board slugs, feeds
+- `gtm/scoring.py` 0-100 score; `gtm/pipeline.py` loads companies + next best actions; `gtm/cli.py` commands (`python -m gtm --help`)
+- `app.py` Streamlit entry point (sidebar menu); `pages/` one file per page; `gtm/ui.py` shared look
+- `.streamlit/config.toml` theme colours; `config.yaml` keywords, regions, job board slugs, feeds
 - `.claude/commands/research.md` the /research command for founder engagement briefs
 
 ## Commands

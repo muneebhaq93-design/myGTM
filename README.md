@@ -1,4 +1,4 @@
-# GTM signal dashboard
+# My GTM
 
 A free, personal tool for a GTM / RevOps job search. It:
 

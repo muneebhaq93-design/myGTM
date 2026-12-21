@@ -71,13 +71,26 @@ def cmd_import_csv(args, conn, cfg):
             if row.get("Signal"):
                 kind = "hiring" if re.search(r"hiring", row["Signal"], re.I) else "funding"
                 db.add_signal(conn, cid, kind, row["Signal"], "", row.get("Source", ""), "", "import")
-            for part in re.split(r";", row.get("Founder(s)") or ""):
-                m = re.match(r"\s*(.+?)\s*\((.+)\)\s*$", part)
-                for person in re.split(r"\s+and\s+", m.group(1) if m else part.strip()):
-                    if person.strip():
-                        db.add_founder(conn, cid, person.strip(), m.group(2) if m else "")
+            for person, role in split_founders(row.get("Founder(s)") or ""):
+                db.add_founder(conn, cid, person, role)
             n += 1
     print(f"Imported {n} companies")
+
+
+def split_founders(text: str) -> list[tuple[str, str]]:
+    """Turn "Jane Doe (CEO; ex-Google); John Roe (CTO)" into [(name, role), ...].
+
+    People are separated by ";" or " and ". A ";" inside brackets belongs to the role,
+    so we only split on a ";" that is NOT followed by a ")" before the next "(".
+    """
+    people = []
+    for part in re.split(r";(?![^()]*\))", text):
+        m = re.match(r"\s*(.+?)\s*\((.+)\)\s*$", part)  # "Name (role)"
+        names, role = (m.group(1), m.group(2).strip()) if m else (part.strip(), "")
+        for person in re.split(r"\s+and\s+", names):
+            if person.strip():
+                people.append((person.strip(), role))
+    return people
 
 
 def cmd_export_csv(args, conn, cfg):
@@ -122,7 +135,7 @@ def cmd_list(args, conn, cfg):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="gtm", description="Job-hunt GTM signal tool")
+    p = argparse.ArgumentParser(prog="gtm", description="My GTM: job-hunt signal tool")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("fetch-jobs", help="Check public job boards listed in config.yaml")
     f = sub.add_parser("fetch-funding", help="Read funding news RSS feeds")

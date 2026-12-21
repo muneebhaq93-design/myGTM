@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import requests
 
 TIMEOUT = 20
-HEADERS = {"User-Agent": "gtm-signal-dashboard/0.1 (personal job search)"}
+HEADERS = {"User-Agent": "my-gtm/0.1 (personal job search)"}
 
 
 @dataclass
