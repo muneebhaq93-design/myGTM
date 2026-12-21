@@ -1,15 +1,17 @@
 # My GTM
 
-A free, personal tool for a GTM / RevOps job search. It:
+A free, Clay-style table for growing your LinkedIn network with the right people.
+Discovery is company-first; outreach is person-first.
 
-1. **Finds companies** that are hiring for GTM roles (public Greenhouse, Lever and Ashby job
-   boards) or that recently raised money (free funding-news RSS feeds).
-2. **Helps research founders** with a Claude Code command, `/research <company>`, that writes
-   an engagement brief: what they do, recent news, what the founder cares about, and ideas
-   for useful comments.
-3. **Tracks warm engagement** in a Streamlit dashboard: follow, engage, connect, talk.
+1. **Find companies**: GTM / outbound / Clay / B2B marketing agencies (any country) and
+   US SaaS companies under 50 people (funded or bootstrapped).
+2. **Enrich** them from free public sources. Every fact keeps its source link and a
+   confidence label (high / medium / low, set by simple rules, not AI).
+3. **Find people** (founders, CEOs, owners) and **signals** (funding, hiring, news...).
+4. Every day, **20 new people** join a permanent, growing list. You send connection
+   requests by hand, and for the few you want to talk to you can generate ice breakers.
 
-It never scrapes LinkedIn. You do every LinkedIn action yourself.
+It never scrapes or fetches LinkedIn. You do every LinkedIn action yourself.
 
 ## Quick start (Windows PowerShell)
 
@@ -24,9 +26,21 @@ streamlit run app.py
 ```powershell
 python -m gtm fetch-funding          # read funding news feeds in config.yaml
 python -m gtm fetch-jobs             # check job boards listed in config.yaml
-python -m gtm add-company "Acme" --hq "London" --size 25 --priority A
-python -m gtm add-founder "Acme" "Jane Doe" --role CEO
-python -m gtm list
-python -m gtm export-csv             # for Google Sheets
+python -m gtm check-dates            # check each signal's date against its source page
+python -m gtm add-company "Acme" --type agency --country UK --headcount 12
+python -m gtm add-person "Acme" "Jane Doe" --role Founder
+python -m gtm list                   # companies
+python -m gtm people                 # people, newest first (shows each person's id)
+python -m gtm delete-person 12       # delete a person and everything about them
+python -m gtm export-csv             # people, for Google Sheets
 python -m pytest -q                  # run tests
 ```
+
+## Privacy (GDPR)
+
+My GTM keeps only what outreach needs: a person's name, role, company, a LinkedIn link,
+the public signals and facts behind them (with sources), and your own notes. It does not
+collect emails or phone numbers and never guesses them. All data stays in one file on your
+computer (`data/pipeline.db`), which is never committed to git. If someone asks to be
+removed, delete them with the "Delete this person" button or
+`python -m gtm delete-person <id>`; this removes their notes, facts and history too.

@@ -1,0 +1,109 @@
+"""Small rules that tidy raw values. Plain code, no AI, so you can always see why.
+
+- normalize_headcount: "~30" -> "11-50" (and says whether that was a guess)
+- country_from_hq:     "Manchester, UK" -> "UK"
+- date rules:          check that a signal's date matches its source's date
+"""
+import re
+
+# ---- Headcount ------------------------------------------------------------------
+
+# The usual company-size ranges (the same ones LinkedIn and most data tools use).
+HEADCOUNT_RANGES = [(1, 10), (11, 50), (51, 200), (201, 500), (501, 1000)]
+
+
+def headcount_range(n: int) -> str:
+    """Put a number into its range: 30 -> '11-50'."""
+    for lo, hi in HEADCOUNT_RANGES:
+        if n <= hi:
+            return f"{lo}-{hi}"
+    return "1001+"
+
+
+def normalize_headcount(text: str | None) -> tuple[str, bool]:
+    """Turn what a source said into a number or a range.
+    Returns (value, guessed). guessed=True means we worked it out, so it gets low confidence.
+
+      "12"                  -> ("12", False)      an exact number stays
+      "11-50"               -> ("11-50", False)   a range stays
+      "~30", "over 30"      -> ("11-50", True)    approximate number -> its range
+      "Small (Series A)"    -> ("11-50", True)    "small" startup -> 11-50
+      ""                    -> ("", False)        unknown stays empty
+    """
+    t = (text or "").strip().lower()
+    if not t:
+        return "", False
+    if re.fullmatch(r"\d+", t):
+        return t, False
+    m = re.fullmatch(r"(\d+)\s*[-–]\s*(\d+)", t)
+    if m:
+        return f"{int(m.group(1))}-{int(m.group(2))}", False
+    numbers = re.findall(r"\d+", t)
+    if numbers:
+        return headcount_range(int(numbers[0])), True
+    if "small" in t or "seed" in t or "series a" in t:
+        return "11-50", True
+    return "", False
+
+
+# ---- Country --------------------------------------------------------------------
+
+def country_from_hq(hq: str | None) -> str:
+    """'Manchester, UK' -> 'UK'; 'Dubai, UAE (free zone)' -> 'UAE'."""
+    last = (hq or "").split(",")[-1]
+    return re.sub(r"\(.*?\)", "", last).strip()
+
+
+# ---- Dates (the signal date check) ----------------------------------------------
+
+MONTHS = {m: i for i, m in enumerate(
+    ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], start=1)}
+
+
+def claimed_month(title: str) -> str | None:
+    """The month a signal says it happened: '$8M Series A (Dec 2026)' -> '2026-12'."""
+    m = re.search(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(20\d\d)\b", title, re.I)
+    return f"{m.group(2)}-{MONTHS[m.group(1).lower()]:02d}" if m else None
+
+
+def date_from_url(url: str) -> str | None:
+    """Many news links contain their date: /2026/12/08/ -> '2026-12-08', /2026/06/ -> '2026-06'."""
+    m = re.search(r"/(20\d\d)/(\d\d)/(\d\d)/", url) or re.search(r"/(20\d\d)(\d\d)(\d\d)\d*/", url)
+    if m:
+        return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    m = re.search(r"/(20\d\d)/(\d\d)/", url)
+    return f"{m.group(1)}-{m.group(2)}" if m else None
+
+
+def date_from_html(html: str) -> str | None:
+    """The publish date most news pages put in their HTML (meta tag or structured data)."""
+    m = re.search(r'(?:article:published_time|datePublished)["\']?\s*(?:content=|:)\s*["\'](20\d\d-\d\d-\d\d)', html)
+    return m.group(1) if m else None
+
+
+def months_apart(a: str, b: str) -> int:
+    """Whole months between two dates written as 'YYYY-MM' or 'YYYY-MM-DD'."""
+    ya, ma = int(a[:4]), int(a[5:7])
+    yb, mb = int(b[:4]), int(b[5:7])
+    return abs((ya * 12 + ma) - (yb * 12 + mb))
+
+
+def check_signal_date(title: str, source_date: str | None, source_error: str = "") -> tuple[str, str]:
+    """The date rule for every signal. Returns (confidence, note).
+
+      source unreachable                 -> low
+      source has no date we can read     -> low
+      signal date and source date differ by more than 1 month -> low (wrong article?)
+      signal has no date of its own      -> medium, we use the source's date
+      dates match                        -> medium (one source; a 2nd agreeing source makes it high later)
+    """
+    if source_error:
+        return "low", f"source not reachable ({source_error})"
+    if not source_date:
+        return "low", "no date found on the source"
+    claim = claimed_month(title)
+    if not claim:
+        return "medium", f"source dated {source_date}"
+    if months_apart(claim, source_date) > 1:
+        return "low", f"date mismatch: signal says {claim}, source is dated {source_date}"
+    return "medium", f"dates match ({source_date})"

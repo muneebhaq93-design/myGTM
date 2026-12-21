@@ -1,4 +1,15 @@
-"""SQLite storage. One file, no server, free."""
+"""SQLite storage for My GTM. One file (data/pipeline.db), no server, free.
+
+Tables
+  companies  one row per company we found (agency or SaaS)
+  people     one row per person we may connect with; each belongs to a company
+  signals    dated reasons to reach out now (funding, hiring, posts, news...)
+  facts      every enriched fact with its source URL and a confidence label
+  history    what happened with a person, one line per action
+
+Nobody is ever removed automatically: a person is only marked Skip.
+delete_person() exists so you can remove someone on request (GDPR).
+"""
 import sqlite3
 from datetime import date, datetime
 from pathlib import Path
@@ -7,46 +18,90 @@ from .config import ROOT
 
 DB_PATH = ROOT / "data" / "pipeline.db"
 
-STAGES = [
-    "Not started",
-    "Following",
-    "Engaging",
-    "Connected",
-    "Talking",
-    "Role discussed",
-    "Parked",
-]
+COMPANY_TYPES = ["agency", "saas"]
+PERSON_TYPES = ["agency_owner", "saas_founder"]
+FUNDING_STATUSES = ["funded", "bootstrapped", "unknown"]
+REVIEW = ["pending", "approved", "skipped"]
+STATUSES = ["To connect", "Request sent", "Connected", "Engaging",
+            "Follow up", "In conversation", "Skip"]
+
+# Signal kinds, strongest first. The first one a company has becomes its "why now".
+SIGNAL_KINDS = {
+    "funding": "Raised funding",          # in the last 90 days
+    "hiring": "Hiring a GTM role",        # GTM / sales / RevOps
+    "agency_news": "New agency, service or partner badge",
+    "news": "Recent news, podcast or launch",
+    "founder_posts": "Founder posts actively",
+}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS companies (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    website TEXT, hq TEXT, team_size TEXT, what_they_do TEXT,
-    remote_fit TEXT, priority TEXT DEFAULT 'C',
-    stage TEXT DEFAULT 'Not started',
-    last_action TEXT, next_step_due TEXT, notes TEXT,
-    brief TEXT, engagement_angles TEXT,
-    created_at TEXT, updated_at TEXT
+    website TEXT,
+    company_type TEXT,            -- 'agency' | 'saas' (empty = not sorted yet)
+    country TEXT,
+    headcount TEXT,               -- a number ("12") or a range ("11-50"); see clean.normalize_headcount
+    founded_year INTEGER,
+    funding_status TEXT DEFAULT 'unknown',   -- 'funded' | 'bootstrapped' | 'unknown'
+    last_funding TEXT,            -- e.g. "$4M seed (Dec 2026)"
+    tech_stack TEXT,              -- comma list, e.g. "HubSpot, Clay"
+    what_they_do TEXT,
+    research_notes TEXT,          -- your own notes / angles about the company
+    score INTEGER,                -- 0-100, set by code
+    date_found TEXT
+);
+CREATE TABLE IF NOT EXISTS people (
+    id INTEGER PRIMARY KEY,
+    company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    name TEXT NOT NULL COLLATE NOCASE,
+    person_type TEXT,             -- 'agency_owner' | 'saas_founder'
+    role TEXT,
+    linkedin_url TEXT,            -- only a URL YOU pasted; otherwise we show a Google search link
+    why_now TEXT,                 -- one line from the company's top signal (no AI)
+    why_now_url TEXT,             -- the source of that signal
+    date_added TEXT,              -- the day this person joined your list (people still waiting
+                                  -- in Review get the day they are approved, see Step 4)
+    review TEXT DEFAULT 'pending',            -- 'pending' | 'approved' | 'skipped'
+    request_sent INTEGER DEFAULT 0,           -- 1 = you sent a connection request
+    request_sent_on TEXT,
+    status TEXT DEFAULT 'To connect',
+    next_follow_up TEXT,
+    notes TEXT,
+    pasted_linkedin_text TEXT,    -- posts or "about" text you paste in by hand
+    icebreakers TEXT,             -- empty until you press the ice breaker button
+    icebreakers_on TEXT,
+    UNIQUE(company_id, name)      -- never add the same person twice
 );
 CREATE TABLE IF NOT EXISTS signals (
     id INTEGER PRIMARY KEY,
     company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-    kind TEXT NOT NULL,          -- 'hiring' | 'funding'
+    person_id INTEGER REFERENCES people(id) ON DELETE CASCADE,  -- e.g. for founder posts
+    kind TEXT NOT NULL,           -- a key of SIGNAL_KINDS
     title TEXT NOT NULL,
     detail TEXT, url TEXT, signal_date TEXT, source TEXT,
+    source_date TEXT,             -- the publish date found on the source page
+    confidence TEXT,              -- 'medium' if the dates match, 'low' if not (see clean.check_signal_date)
+    date_check TEXT,              -- a short note explaining the confidence
     UNIQUE(company_id, kind, title, url)
 );
-CREATE TABLE IF NOT EXISTS founders (
+CREATE TABLE IF NOT EXISTS facts (
     id INTEGER PRIMARY KEY,
     company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-    name TEXT NOT NULL, role TEXT,
-    linkedin_url TEXT,           -- pasted by you; never scraped
-    UNIQUE(company_id, name)
+    person_id INTEGER REFERENCES people(id) ON DELETE CASCADE,  -- empty = about the company
+    field TEXT NOT NULL,          -- e.g. 'headcount', 'country', 'role'
+    value TEXT NOT NULL,
+    source_url TEXT NOT NULL DEFAULT '',
+    inferred INTEGER DEFAULT 0,   -- 1 = worked out by us, not stated by the source
+    confidence TEXT,              -- 'high' | 'medium' | 'low', set by code (see confidence())
+    found_on TEXT
 );
-CREATE TABLE IF NOT EXISTS activities (
+CREATE TABLE IF NOT EXISTS history (
     id INTEGER PRIMARY KEY,
-    company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-    happened_on TEXT NOT NULL, action TEXT NOT NULL, note TEXT
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    happened_on TEXT NOT NULL,
+    action TEXT NOT NULL,
+    note TEXT
 );
 """
 
@@ -55,69 +110,214 @@ def connect(path: Path | str = DB_PATH) -> sqlite3.Connection:
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
+    # One-time upgrade of a database made by the old job-hunt version.
+    from . import migrate
+    if migrate.needs_migration(conn):
+        migrate.run(conn, path)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
     return conn
+
+
+def _today() -> str:
+    return date.today().isoformat()
 
 
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+# ---- Companies -----------------------------------------------------------------
+
 def upsert_company(conn, name: str, **fields) -> int:
-    """Create the company if new; fill in only fields that are currently empty."""
+    """Create the company if new; otherwise fill in only fields that are still empty."""
     name = name.strip()
-    row = conn.execute("SELECT * FROM companies WHERE name = ?", (name,)).fetchone()
     fields = {k: v for k, v in fields.items() if v not in (None, "")}
+    row = conn.execute("SELECT * FROM companies WHERE name = ?", (name,)).fetchone()
     if row is None:
-        cols = ["name", "created_at", "updated_at", *fields]
-        vals = [name, _now(), _now(), *fields.values()]
+        fields.setdefault("date_found", _today())
+        cols = ["name", *fields]
         cur = conn.execute(
-            f"INSERT INTO companies ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})", vals
-        )
+            f"INSERT INTO companies ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
+            [name, *fields.values()])
         conn.commit()
         return cur.lastrowid
-    empty = {k: v for k, v in fields.items() if not row[k]}
+    empty = {k: v for k, v in fields.items() if not row[k] or row[k] == "unknown"}
     if empty:
-        sets = ", ".join(f"{k} = ?" for k in empty)
-        conn.execute(f"UPDATE companies SET {sets}, updated_at = ? WHERE id = ?",
-                     [*empty.values(), _now(), row["id"]])
-        conn.commit()
+        update_company(conn, row["id"], **empty)
     return row["id"]
 
 
 def update_company(conn, company_id: int, **fields) -> None:
-    if not fields:
-        return
-    sets = ", ".join(f"{k} = ?" for k in fields)
-    conn.execute(f"UPDATE companies SET {sets}, updated_at = ? WHERE id = ?",
-                 [*fields.values(), _now(), company_id])
-    conn.commit()
+    if fields:
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        conn.execute(f"UPDATE companies SET {sets} WHERE id = ?", [*fields.values(), company_id])
+        conn.commit()
 
 
-def add_signal(conn, company_id: int, kind: str, title: str, detail: str = "",
-               url: str = "", signal_date: str = "", source: str = "") -> bool:
+# ---- Signals and "why now" -------------------------------------------------------
+
+def add_signal(conn, company_id: int, kind: str, title: str, detail: str = "", url: str = "",
+               signal_date: str = "", source: str = "", person_id: int | None = None) -> bool:
+    """Save a signal (skipped if we already have it). Returns True if it was new."""
+    if kind not in SIGNAL_KINDS:
+        raise ValueError(f"Unknown signal kind {kind!r}; use one of {list(SIGNAL_KINDS)}")
     cur = conn.execute(
-        "INSERT OR IGNORE INTO signals (company_id, kind, title, detail, url, signal_date, source) "
-        "VALUES (?,?,?,?,?,?,?)",
-        (company_id, kind, title, detail, url, signal_date, source),
-    )
+        "INSERT OR IGNORE INTO signals (company_id, person_id, kind, title, detail, url, signal_date, source) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        (company_id, person_id, kind, title, detail, url, signal_date, source))
     conn.commit()
+    if cur.rowcount:
+        refresh_why_now(conn, company_id)
     return cur.rowcount > 0
 
 
-def add_founder(conn, company_id: int, name: str, role: str = "", linkedin_url: str = "") -> None:
+def save_date_check(conn, signal_id: int, source_date: str | None, confidence: str, note: str) -> None:
+    """Store the result of the signal date check. If the signal had no exact date,
+    use the source's date (when the source looks right)."""
     conn.execute(
-        "INSERT OR IGNORE INTO founders (company_id, name, role, linkedin_url) VALUES (?,?,?,?)",
-        (company_id, name.strip(), role.strip(), linkedin_url.strip()),
-    )
+        "UPDATE signals SET source_date = ?, confidence = ?, date_check = ?, "
+        "signal_date = CASE WHEN COALESCE(signal_date, '') = '' AND ? = 'medium' THEN ? ELSE signal_date END "
+        "WHERE id = ?", (source_date, confidence, note, confidence, source_date, signal_id))
     conn.commit()
 
 
-def log_activity(conn, company_id: int, action: str, note: str = "", on: str | None = None) -> None:
-    on = on or date.today().isoformat()
-    conn.execute("INSERT INTO activities (company_id, happened_on, action, note) VALUES (?,?,?,?)",
-                 (company_id, on, action, note))
-    conn.execute("UPDATE companies SET last_action = ?, updated_at = ? WHERE id = ?",
-                 (f"{on}: {action}", _now(), company_id))
+def top_signal(signals: list) -> dict | None:
+    """The strongest signal: by kind (see SIGNAL_KINDS order), then the most recent."""
+    if not signals:
+        return None
+    order = list(SIGNAL_KINDS)
+    # Sort twice: first newest date first, then by kind. Python's sort keeps the
+    # earlier order for ties, so within each kind the newest stays on top.
+    sigs = sorted((dict(s) for s in signals), key=lambda s: s["signal_date"] or "", reverse=True)
+    sigs.sort(key=lambda s: order.index(s["kind"]) if s["kind"] in order else 99)
+    return sigs[0]
+
+
+def why_now_text(signal: dict | None) -> str:
+    """Turn a signal into one plain line, e.g. 'Raised $4M seed (Dec 2026)'. No AI."""
+    if not signal:
+        return ""
+    title = signal["title"].strip()
+    lead = {"funding": "Raised", "hiring": "Hiring", "news": "In the news:",
+            "agency_news": "New:", "founder_posts": "Posts about"}.get(signal["kind"], "")
+    # Do not repeat the word if the title already starts with it ("Hiring Founding GTM Engineer").
+    if lead and title.lower().startswith(lead.rstrip(":").lower()):
+        return title
+    return f"{lead} {title}".strip()
+
+
+def refresh_why_now(conn, company_id: int) -> None:
+    """Rebuild why_now for every person at a company from its top signal."""
+    sigs = conn.execute("SELECT * FROM signals WHERE company_id = ?", (company_id,)).fetchall()
+    top = top_signal(sigs)
+    conn.execute("UPDATE people SET why_now = ?, why_now_url = ? WHERE company_id = ?",
+                 (why_now_text(top), (top or {}).get("url") or "", company_id))
     conn.commit()
+
+
+# ---- Facts (enrichment with sources) ----------------------------------------------
+
+def confidence(sources_agreeing: int, inferred: bool) -> str:
+    """The confidence rule, all done by code (no AI):
+       high   = 2 or more different sources give the same value
+       medium = one source states it
+       low    = we worked it out ourselves (inferred), with no second source agreeing
+    """
+    if sources_agreeing >= 2:
+        return "high"
+    return "low" if inferred else "medium"
+
+
+def add_fact(conn, company_id: int, field: str, value, source_url: str = "",
+             person_id: int | None = None, inferred: bool = False) -> None:
+    """Store one fact with where it came from, then update the confidence labels."""
+    value = str(value).strip()
+    if not value:
+        return
+    # Skip if we already have exactly this fact from this source.
+    # ("IS ?" also matches an empty person_id, which "= ?" would not.)
+    exists = conn.execute(
+        "SELECT 1 FROM facts WHERE company_id = ? AND person_id IS ? AND field = ? AND value = ? "
+        "AND source_url = ?", (company_id, person_id, field, value, source_url or "")).fetchone()
+    if not exists:
+        conn.execute(
+            "INSERT INTO facts (company_id, person_id, field, value, source_url, inferred, found_on) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (company_id, person_id, field, value, source_url or "", int(inferred), _today()))
+    # Recount: how many different sources agree on each value of this field?
+    rows = conn.execute(
+        "SELECT value, COUNT(DISTINCT source_url) AS n, MIN(inferred) AS inferred FROM facts "
+        "WHERE company_id = ? AND person_id IS ? AND field = ? GROUP BY value",
+        (company_id, person_id, field)).fetchall()
+    for r in rows:
+        conn.execute(
+            "UPDATE facts SET confidence = ? WHERE company_id = ? AND person_id IS ? AND field = ? AND value = ?",
+            (confidence(r["n"], bool(r["inferred"])), company_id, person_id, field, r["value"]))
+    conn.commit()
+
+
+def facts_for(conn, company_id: int, person_id: int | None = None) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM facts WHERE company_id = ? AND person_id IS ? ORDER BY field, confidence",
+        (company_id, person_id)).fetchall()
+
+
+# ---- People ----------------------------------------------------------------------
+
+def add_person(conn, company_id: int, name: str, role: str = "", person_type: str = "",
+               linkedin_url: str = "", review: str = "pending", **fields) -> tuple[int, bool]:
+    """Add a person unless they already exist at this company.
+    Returns (person_id, True if new)."""
+    name = name.strip()
+    row = conn.execute("SELECT id FROM people WHERE company_id = ? AND name = ?",
+                       (company_id, name)).fetchone()
+    if row:
+        return row["id"], False
+    cols = {"company_id": company_id, "name": name, "role": role.strip(),
+            "person_type": person_type or None, "linkedin_url": linkedin_url.strip() or None,
+            "review": review, "date_added": _today(), **fields}
+    cur = conn.execute(
+        f"INSERT INTO people ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
+        list(cols.values()))
+    conn.commit()
+    refresh_why_now(conn, company_id)
+    return cur.lastrowid, True
+
+
+def update_person(conn, person_id: int, **fields) -> None:
+    if fields:
+        sets = ", ".join(f"{k} = ?" for k in fields)
+        conn.execute(f"UPDATE people SET {sets} WHERE id = ?", [*fields.values(), person_id])
+        conn.commit()
+
+
+def log_history(conn, person_id: int, action: str, note: str = "", on: str | None = None) -> None:
+    conn.execute("INSERT INTO history (person_id, happened_on, action, note) VALUES (?,?,?,?)",
+                 (person_id, on or _today(), action, note))
+    conn.commit()
+
+
+def set_request_sent(conn, person_id: int, sent: bool) -> None:
+    """The 'Request sent' toggle. On: save today's date. Off: undo it."""
+    p = conn.execute("SELECT status FROM people WHERE id = ?", (person_id,)).fetchone()
+    if sent:
+        status = "Request sent" if p["status"] == "To connect" else p["status"]
+        update_person(conn, person_id, request_sent=1, request_sent_on=_today(), status=status)
+        log_history(conn, person_id, "Sent connection request")
+    else:
+        status = "To connect" if p["status"] == "Request sent" else p["status"]
+        update_person(conn, person_id, request_sent=0, request_sent_on=None, status=status)
+        log_history(conn, person_id, "Undid 'request sent'")
+
+
+def delete_person(conn, person_id: int) -> None:
+    """Remove a person and everything about them (history, facts, their signals). For GDPR requests."""
+    conn.execute("DELETE FROM people WHERE id = ?", (person_id,))
+    conn.commit()
+
+
+def linkedin_link(person: dict, company_name: str) -> str:
+    """The pasted LinkedIn URL, or a Google search link. We never fetch LinkedIn ourselves."""
+    from .linkedin import search_link
+    return person.get("linkedin_url") or search_link(person["name"], company_name)

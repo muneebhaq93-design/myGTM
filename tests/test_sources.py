@@ -3,8 +3,6 @@ from pathlib import Path
 from gtm.sources import ats, funding
 
 FIX = Path(__file__).parent / "fixtures"
-ANY = ["anywhere", "worldwide", "global"]
-REM = ["remote"]
 
 
 def test_funding_headlines():
@@ -29,8 +27,6 @@ def test_greenhouse_parse_and_filters():
     assert len(jobs) == 2
     rel = [j for j in jobs if ats.matches_role(j.title, ["revenue operations"])]
     assert [j.title for j in rel] == ["Revenue Operations Manager"]
-    assert ats.remote_fit(rel[0].location, ANY, REM) == "Remote, open internationally"
-    assert ats.remote_fit("London", ANY, REM) == "On-site or hybrid"
 
 
 def test_lever_and_ashby_parse():

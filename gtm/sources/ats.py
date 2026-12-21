@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import requests
 
 TIMEOUT = 20
-HEADERS = {"User-Agent": "my-gtm/0.1 (personal job search)"}
+HEADERS = {"User-Agent": "my-gtm/0.1 (personal use)"}
 
 
 @dataclass
@@ -85,11 +85,3 @@ def matches_role(title: str, keywords: list[str]) -> bool:
     t = title.lower()
     return any(k.lower() in t for k in keywords)
 
-
-def remote_fit(location: str, anywhere_kw: list[str], remote_kw: list[str]) -> str:
-    loc = location.lower()
-    if any(k.lower() in loc for k in anywhere_kw) and any(k.lower() in loc for k in remote_kw + ["anywhere", "worldwide"]):
-        return "Remote, open internationally"
-    if any(k.lower() in loc for k in remote_kw):
-        return "Remote (check country limits)"
-    return "On-site or hybrid"

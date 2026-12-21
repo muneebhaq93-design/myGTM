@@ -1,17 +1,16 @@
 """My GTM. Run with:  streamlit run app.py
 
 This file only builds the left sidebar menu. Each page lives in its own file in pages/.
-To add a page later: create pages/<name>.py and add one st.Page(...) line below.
+To add a page: create pages/<name>.py and add one st.Page(...) line below.
 """
 import streamlit as st
 
 # The menu, in order. Icons come from Google's free Material icon set.
-home = st.Page("pages/home.py", title="Home", icon=":material/home:", default=True)
-companies = st.Page("pages/companies.py", title="Companies", icon=":material/apartment:")
+# (Step 1: one temporary page. Today, Review, People and Companies come in Step 3.)
+data_check = st.Page("pages/data_check.py", title="Data check", icon=":material/table:", default=True)
 
-nav = st.navigation([home, companies])
+nav = st.navigation([data_check])
 
-st.set_page_config(page_title="My GTM", page_icon=":material/radar:", layout="wide")
-st.sidebar.caption("My GTM · warm outreach, done by hand")
+st.set_page_config(page_title="My GTM", page_icon=":material/hub:", layout="wide")
 
 nav.run()  # show whichever page is selected in the menu

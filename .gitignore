@@ -1,6 +1,6 @@
 __pycache__/
 *.pyc
 .venv/
-data/pipeline.db
+data/*.db
 data/exports/
 .pytest_cache/

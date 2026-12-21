@@ -1,9 +1,11 @@
 # My GTM
 
-A personal tool for a job search in GTM / RevOps. It finds small companies (20-100 people,
-ideally 20-30) in the US, UK, English-speaking EU, Canada and UAE/GCC that are hiring for
-GTM roles or recently raised money, helps research their founders, and tracks warm
-engagement on LinkedIn in a Streamlit dashboard.
+A free, Clay-style table for growing the owner's LinkedIn network with the right people.
+Two target types only: (1) owners/founders of GTM, outbound, Clay and B2B marketing agencies,
+any country; (2) US SaaS founders, under 50 people, funded or bootstrapped. Discovery is
+company-first, outreach is person-first: 20 new people join a permanent list each day
+(never removed, only marked Skip). Every enriched fact keeps its source URL and a
+code-set confidence label.
 
 ## Hard rules
 - **Never scrape or fetch linkedin.com**, not even the owner's profile. No LinkedIn APIs,
@@ -15,12 +17,25 @@ engagement on LinkedIn in a Streamlit dashboard.
   The tool only researches, suggests, and reminds.
 
 ## Layout
-- `gtm/db.py` SQLite schema and helpers (data/pipeline.db, not committed)
-- `gtm/sources/ats.py` job board fetchers; `gtm/sources/funding.py` funding RSS parser
-- `gtm/scoring.py` 0-100 score; `gtm/pipeline.py` loads companies + next best actions; `gtm/cli.py` commands (`python -m gtm --help`)
+- `gtm/db.py` SQLite schema (companies, people, signals, facts, history) and helpers (data/pipeline.db, not committed)
+- `gtm/importer.py` CSV/old-data import; `gtm/migrate.py` one-time upgrade from the job-hunt layout
+- `gtm/clean.py` plain-code rules (headcount ranges, country, signal date check)
+- `gtm/sources/ats.py` job board fetchers; `gtm/sources/funding.py` funding RSS parser; `gtm/sources/pages.py` source publish dates
+- `gtm/cli.py` commands (`python -m gtm --help`)
 - `app.py` Streamlit entry point (sidebar menu); `pages/` one file per page; `gtm/ui.py` shared look
 - `.streamlit/config.toml` theme colours; `config.yaml` keywords, regions, job board slugs, feeds
-- `.claude/commands/research.md` the /research command for founder engagement briefs
+
+## Engine rules (Step 4 must follow these)
+- **Headcount** is always a number ("12") or a range (1-10, 11-50, 51-200, 201-500, 501-1000,
+  1001+), via `clean.normalize_headcount`. Guesses get low confidence; the original wording is
+  kept as a `headcount_as_found` fact.
+- **Signal date check:** every new signal is checked with `pages.source_date` +
+  `clean.check_signal_date`. If the source is unreachable, has no date, or its date is more than
+  one month from the date the signal claims, the signal is **low** confidence and the reason is
+  saved in `signals.date_check`. (`python -m gtm check-dates` re-checks all signals.)
+- **Confidence** (facts): 2+ different sources agree = high, one source = medium, our own
+  inference = low. Set by code only, never AI.
+- **date_added** is the one date for a person: the day they joined the list.
 
 ## Commands
 - Install: `python -m pip install -r requirements.txt`
