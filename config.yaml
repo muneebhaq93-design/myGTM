@@ -1,0 +1,43 @@
+# What counts as a relevant role (matched case-insensitively against job titles)
+role_keywords:
+  - revenue operations
+  - revops
+  - rev ops
+  - gtm engineer
+  - gtm operations
+  - go-to-market operations
+  - sales operations
+  - marketing operations
+  - growth operations
+  - crm
+  - hubspot
+  - salesforce admin
+  - marketing automation
+
+# Location text that suggests a remote role you can take from abroad.
+# "remote_anywhere" scores higher than plain "remote".
+remote_anywhere_keywords: [anywhere, worldwide, global, emea, apac, "remote - international", asia, pakistan, middle east, uae]
+remote_keywords: [remote, distributed, work from home]
+
+# Regions you are targeting (used for funding-news filtering and scoring)
+target_regions: [us, usa, united states, uk, london, united kingdom, ireland, europe, eu, canada, toronto, vancouver, uae, dubai, abu dhabi, gcc, saudi, riyadh]
+
+# Company size you are aiming for (used for scoring when a size is known)
+size_sweet_spot: [20, 30]
+size_max: 100
+
+# Public job boards to check. Add company slugs as you find them:
+#  greenhouse: the part after boards.greenhouse.io/ or job-boards.greenhouse.io/
+#  lever: the part after jobs.lever.co/
+#  ashby: the part after jobs.ashbyhq.com/
+job_boards:
+  greenhouse: []
+  lever: []
+  ashby: []
+
+# Free RSS feeds with funding news. Headlines like "X raises $5M seed" are parsed.
+funding_feeds:
+  - https://techcrunch.com/category/fundraising/feed/
+  - https://tech.eu/category/funding/feed/
+  - https://www.wamda.com/feed
+  - https://betakit.com/feed/
