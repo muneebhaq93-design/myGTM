@@ -22,7 +22,7 @@ code-set confidence label.
 - `gtm/clean.py` plain-code rules (headcount ranges, country, signal date check)
 - `gtm/sources/ats.py` job board fetchers; `gtm/sources/funding.py` funding RSS parser; `gtm/sources/pages.py` source publish dates
 - `gtm/cli.py` commands (`python -m gtm --help`)
-- `app.py` Streamlit entry point (sidebar menu); `pages/` one file per page; `gtm/ui.py` shared look
+- `app.py` Streamlit entry point (sidebar menu); `views/` one file per page; `gtm/ui.py` shared look
 - `.streamlit/config.toml` theme colours; `config.yaml` keywords, regions, job board slugs, feeds
 
 ## Engine rules (Step 4 must follow these)

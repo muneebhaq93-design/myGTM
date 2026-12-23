@@ -1,112 +1,197 @@
-"""Shared look for every page of My GTM.
+"""Shared look for every page of My GTM ("Calm Ocean").
 
-Each page calls apply_theme() at the top, so fonts, cards and spacing stay the same
-everywhere. Colours for the page itself live in .streamlit/config.toml.
+Every page starts with:
+    from gtm.ui import apply_theme, page_header
+    apply_theme()
+    page_header("Today", "20 new people to connect with")
+
+Colours Streamlit understands natively are in .streamlit/config.toml.
+This file adds the rest: Inter font, the gradient header band, stat cards,
+badges, striped tables and the teal ▶ ice-breaker button.
 """
 import html
 
+import pandas as pd
 import streamlit as st
 
-# The Calm Ocean palette, in one place so pages can reuse it.
-BLUE = "#2563EB"    # primary
-TEAL = "#14B8A6"    # accent: positive things and links
+# ---- The palette (one place, so every page uses the same colours) -----------------
+BLUE = "#2563EB"
+TEAL = "#14B8A6"
+AMBER = "#F59E0B"
+GREEN = "#16A34A"
+PURPLE = "#7C3AED"
+INDIGO = "#4F46E5"
+NAVY = "#1E3A8A"
 TEXT = "#1E293B"
-MUTED = "#64748B"   # secondary text
-BORDER = "#E2E8F0"  # soft card border
+MUTED = "#64748B"
+STRIPE = "#F3F7FC"   # alternate table rows
 
-# Stage badge colours: (text colour, background colour)
-GREY = ("#475569", "#F1F5F9")
-BLUE_BADGE = ("#1D4ED8", "#DBEAFE")
-AMBER = ("#B45309", "#FEF3C7")
-GREEN = ("#047857", "#D1FAE5")
+# Stat card colours: name -> (edge colour, soft tint behind the card)
+CARD_COLOURS = {
+    "blue": (BLUE, "#EFF5FF"),
+    "teal": (TEAL, "#ECFBF8"),
+    "amber": (AMBER, "#FFF8EB"),
+    "green": (GREEN, "#EEFBF2"),
+}
 
-STAGE_COLOURS = {
-    "Not started": GREY,
-    "Following": BLUE_BADGE,
-    "Engaging": BLUE_BADGE,
-    "Connected": AMBER,
-    "Talking": GREEN,
-    "Role discussed": GREEN,
-    "Parked": GREY,
+# Badges: value -> (label shown, text colour, background colour)
+TYPE_BADGES = {
+    "agency_owner": ("Agency owner", "#6D28D9", "#EDE9FE"),
+    "saas_founder": ("SaaS founder", "#1D4ED8", "#DBEAFE"),
+    "agency": ("Agency", "#6D28D9", "#EDE9FE"),
+    "saas": ("SaaS", "#1D4ED8", "#DBEAFE"),
+}
+STATUS_BADGES = {
+    "To connect": ("#475569", "#E2E8F0"),       # grey
+    "Request sent": ("#0F766E", "#CCFBF1"),     # teal
+    "Connected": ("#1D4ED8", "#DBEAFE"),        # blue
+    "Engaging": ("#4338CA", "#E0E7FF"),         # indigo
+    "Follow up": ("#B45309", "#FEF3C7"),        # amber
+    "In conversation": ("#15803D", "#DCFCE7"),  # green
+    "Skip": ("#B91C1C", "#FEE2E2"),             # light red
+}
+CONFIDENCE_BADGES = {
+    "high": ("#15803D", "#DCFCE7"),
+    "medium": ("#B45309", "#FEF3C7"),
+    "low": ("#B91C1C", "#FEE2E2"),
 }
 
 _CSS = f"""
 <style>
-/* Load the Inter font from Google Fonts (free) and use it everywhere. */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-html, body, [class*="css"], .stApp, button, input, textarea, select {{
-    font-family: 'Inter', sans-serif;
+/* ---------- Font: Inter from Google Fonts (free) ---------- */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp textarea,
+.stApp button, .stApp h1, .stApp h2, .stApp h3, .stApp h4 {{
+    font-family: 'Inter', sans-serif !important;
 }}
 
-/* Generous spacing around the page content. */
-.block-container {{ padding-top: 2.5rem; padding-bottom: 3rem; max-width: 1200px; }}
+/* ---------- Spacing and headings ---------- */
+.block-container {{ padding-top: 2rem; padding-bottom: 4rem; max-width: 1280px; }}
+.stApp h2 {{ font-size: 1.6rem; font-weight: 700; margin-top: 1.8rem; color: {TEXT}; }}
+.stApp h3 {{ font-size: 1.25rem; font-weight: 600; color: {TEXT}; }}
+[data-testid="stVerticalBlock"] {{ gap: 1.1rem; }}
 
-/* Larger, bolder headings. */
-h1 {{ font-size: 2.4rem !important; font-weight: 700 !important; letter-spacing: -0.02em; }}
-h2 {{ font-size: 1.6rem !important; font-weight: 600 !important; margin-top: 1.5rem !important; }}
-h3 {{ font-size: 1.25rem !important; font-weight: 600 !important; }}
+/* ---------- Sidebar: deep navy, white text, bright blue active page ---------- */
+[data-testid="stSidebar"] * {{ color: #FFFFFF; }}
+[data-testid="stSidebarNavLink"] {{ border-radius: 8px; margin: 2px 0; padding: 0.45rem 0.75rem; }}
+[data-testid="stSidebarNavLink"]:hover {{ background: rgba(255, 255, 255, 0.10); }}
+[data-testid="stSidebarNavLink"][aria-current="page"],
+[data-testid="stSidebarNavLinkContainer"] a[aria-current="page"] {{
+    background: {BLUE} !important;
+    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.45);
+}}
+[data-testid="stSidebarNavLink"] span {{ font-weight: 500; }}
 
-/* Links are teal. */
-.stApp a {{ color: {TEAL} !important; }}
+/* ---------- Gradient header band behind each page title ---------- */
+.gtm-header {{
+    background: linear-gradient(100deg, {BLUE} 0%, {TEAL} 100%);
+    border-radius: 16px;
+    padding: 1.6rem 2rem;
+    margin-bottom: 1.5rem;
+    box-shadow: 0 6px 20px rgba(37, 99, 235, 0.18);
+}}
+.gtm-header .gtm-title {{ color: #FFFFFF; font-size: 2.3rem; font-weight: 800; letter-spacing: -0.02em;
+                          line-height: 1.15; margin: 0; }}
+.gtm-header .gtm-subtitle {{ color: rgba(255, 255, 255, 0.9); font-size: 1rem; margin-top: 0.35rem; }}
 
-/* Our own HTML cards (stat cards). */
-.gtm-card {{
-    background: #FFFFFF;
-    border: 1px solid {BORDER};
-    border-radius: 14px;
+/* ---------- Stat cards: soft tint, bold coloured left edge ---------- */
+.gtm-stat {{
+    border-radius: 12px;
+    border-left: 6px solid;
+    padding: 1rem 1.25rem;
+    min-height: 150px;   /* all four cards the same height */
     box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
-    padding: 1.1rem 1.3rem;
-    margin-bottom: 0.75rem;
 }}
-.gtm-stat-label {{ color: {MUTED}; font-size: 0.85rem; font-weight: 500; }}
-.gtm-stat-value {{ color: {TEXT}; font-size: 2rem; font-weight: 700; line-height: 1.2; }}
-.gtm-stat-hint {{ color: {MUTED}; font-size: 0.8rem; margin-top: 0.2rem; }}
+.gtm-stat-label {{ color: {MUTED}; font-size: 0.85rem; font-weight: 600; text-transform: uppercase;
+                   letter-spacing: 0.04em; }}
+.gtm-stat-value {{ font-size: 2.2rem; font-weight: 800; line-height: 1.2; }}
+.gtm-stat-hint {{ color: {MUTED}; font-size: 0.8rem; margin-top: 0.15rem; }}
 
-/* Streamlit containers made with card() get a key starting "card_".
-   Streamlit turns that key into a CSS class "st-key-card_...", which we style here. */
+/* ---------- Badges (type, status, confidence) ---------- */
+.gtm-badge {{ display: inline-block; padding: 0.15rem 0.65rem; border-radius: 999px;
+              font-size: 0.75rem; font-weight: 600; white-space: nowrap; }}
+
+/* ---------- Cards: containers made with card("key") ---------- */
 [class*="st-key-card_"] {{
-    background: #FFFFFF;
-    border: 1px solid {BORDER};
-    border-radius: 14px;
-    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
-    padding: 0.9rem 1.2rem;
+    background: #FFFFFF; border: 1px solid #DCE4EE; border-radius: 14px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06); padding: 1rem 1.25rem;
 }}
 
-/* Small coloured pill for a company's stage. */
-.gtm-badge {{
-    display: inline-block;
-    padding: 0.15rem 0.6rem;
-    border-radius: 999px;
-    font-size: 0.75rem;
+/* ---------- HTML tables we draw ourselves: tinted header, stripes ---------- */
+.gtm-table {{ width: 100%; border-collapse: collapse; font-size: 0.9rem; background: #FFFFFF;
+              border-radius: 12px; overflow: hidden; }}
+.gtm-table th {{ background: #E3ECFA; color: {NAVY}; text-align: left; padding: 0.6rem 0.8rem; font-weight: 600; }}
+.gtm-table td {{ padding: 0.55rem 0.8rem; border-top: 1px solid #EDF2F7; }}
+.gtm-table tr:nth-child(even) td {{ background: {STRIPE}; }}
+
+/* ---------- The teal ▶ ice-breaker button (made with icebreaker_button) ---------- */
+[class*="st-key-ib_"] button {{
+    background: {TEAL} !important; border: 1px solid {TEAL} !important; color: #FFFFFF !important;
     font-weight: 600;
-    white-space: nowrap;
 }}
+[class*="st-key-ib_"] button:hover {{ background: #0D9488 !important; border-color: #0D9488 !important; }}
+[class*="st-key-ib_"] button p {{ color: #FFFFFF !important; }}
 </style>
 """
 
 
 def apply_theme() -> None:
-    """Inject the shared CSS. Call once at the top of every page."""
+    """Add the shared CSS. Call once at the top of every page."""
     st.markdown(_CSS, unsafe_allow_html=True)
 
 
-def stage_badge(stage: str) -> str:
-    """Return HTML for a coloured stage pill. Show it with st.markdown(..., unsafe_allow_html=True)."""
-    fg, bg = STAGE_COLOURS.get(stage, GREY)
-    return f'<span class="gtm-badge" style="color:{fg};background:{bg}">{html.escape(stage)}</span>'
+def page_header(title: str, subtitle: str = "") -> None:
+    """The blue-to-teal band with the page title (and an optional line under it)."""
+    sub = f'<div class="gtm-subtitle">{html.escape(subtitle)}</div>' if subtitle else ""
+    st.markdown(f'<div class="gtm-header"><div class="gtm-title">{html.escape(title)}</div>{sub}</div>',
+                unsafe_allow_html=True)
 
 
-def stat_card(label: str, value, hint: str = "") -> None:
-    """A white card with a small label, a big number and an optional hint line."""
+def stat_card(label: str, value, colour: str = "blue", hint: str = "") -> None:
+    """A tinted card with a coloured left edge. colour: blue, teal, amber or green."""
+    edge, tint = CARD_COLOURS[colour]
     hint_html = f'<div class="gtm-stat-hint">{html.escape(hint)}</div>' if hint else ""
     st.markdown(
-        f'<div class="gtm-card"><div class="gtm-stat-label">{html.escape(label)}</div>'
-        f'<div class="gtm-stat-value">{html.escape(str(value))}</div>{hint_html}</div>',
-        unsafe_allow_html=True,
-    )
+        f'<div class="gtm-stat" style="background:{tint};border-left-color:{edge}">'
+        f'<div class="gtm-stat-label">{html.escape(label)}</div>'
+        f'<div class="gtm-stat-value" style="color:{edge}">{html.escape(str(value))}</div>{hint_html}</div>',
+        unsafe_allow_html=True)
+
+
+def _badge(label: str, fg: str, bg: str) -> str:
+    return f'<span class="gtm-badge" style="color:{fg};background:{bg}">{html.escape(label)}</span>'
+
+
+def type_badge(kind: str | None) -> str:
+    """Purple for agencies / agency owners, blue for SaaS. Returns HTML for st.markdown(..., unsafe_allow_html=True)."""
+    label, fg, bg = TYPE_BADGES.get(kind or "", (kind or "Unknown", "#475569", "#E2E8F0"))
+    return _badge(label, fg, bg)
+
+
+def status_badge(status: str | None) -> str:
+    fg, bg = STATUS_BADGES.get(status or "", ("#475569", "#E2E8F0"))
+    return _badge(status or "To connect", fg, bg)
+
+
+def confidence_badge(confidence: str | None) -> str:
+    fg, bg = CONFIDENCE_BADGES.get(confidence or "", ("#475569", "#E2E8F0"))
+    return _badge(confidence or "unchecked", fg, bg)
+
+
+def striped(df: pd.DataFrame):
+    """Light stripes on alternate rows for st.dataframe (the header tint comes from config.toml).
+    Use: st.dataframe(striped(df), ...)"""
+    def stripe(row):
+        colour = STRIPE if row.name % 2 else "#FFFFFF"
+        return [f"background-color: {colour}"] * len(row)
+    return df.reset_index(drop=True).style.apply(stripe, axis=1)
+
+
+def icebreaker_button(key, label: str = "▶", help: str = "Generate ice breakers") -> bool:
+    """The teal ▶ button. Its key starts with 'ib_', which the CSS above colours teal."""
+    return st.button(label, key=f"ib_{key}", help=help)
 
 
 def card(key: str):
-    """A Streamlit container styled as a card. Use it with `with card("x"):`.
-    Inside it you can put any Streamlit widgets (text, buttons...)."""
+    """A white card you can put any Streamlit widgets in:  with card("x"): ..."""
     return st.container(key=f"card_{key}")

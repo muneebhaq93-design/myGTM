@@ -4,17 +4,16 @@ import pandas as pd
 import streamlit as st
 
 from gtm import db
-from gtm.ui import apply_theme
+from gtm.ui import apply_theme, page_header, striped
 
 apply_theme()
 conn = db.connect()
 
-st.title("My GTM: data check")
-st.caption("Temporary page. The real pages arrive in Step 3.")
+page_header("Data check", "Temporary page. The real pages arrive in Step 3.")
 
 
 def table(sql: str) -> pd.DataFrame:
-    return pd.DataFrame([dict(r) for r in conn.execute(sql)])
+    return striped(pd.DataFrame([dict(r) for r in conn.execute(sql)]))
 
 
 st.header("People")

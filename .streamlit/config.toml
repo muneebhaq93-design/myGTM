@@ -1,10 +1,26 @@
-# Streamlit reads this file automatically. It sets the "Calm Ocean" colours.
-# The Inter font, cards and spacing are added by gtm/ui.py (apply_theme).
+# Streamlit reads this file automatically. "Calm Ocean" colours for My GTM.
+# Inter is loaded from Google Fonts (free) by the two font lines below.
+# Everything Streamlit can't set here (header band, cards, badges, stripes, the teal ▶ button)
+# is added by gtm/ui.py, which every page calls.
 
 [theme]
 base = "light"
 backgroundColor = "#F5F8FB"           # page background (very light blue-grey)
-secondaryBackgroundColor = "#FFFFFF"  # sidebar, inputs
-primaryColor = "#2563EB"              # buttons, selected items (blue)
+secondaryBackgroundColor = "#EEF3F9"  # inputs and widgets, a shade darker than the page
+primaryColor = "#2563EB"              # buttons, toggles, selected items (bright blue)
 textColor = "#1E293B"                 # main text (dark slate)
-font = "sans serif"
+linkColor = "#0D9488"                 # links are teal (a touch darker than #14B8A6 so they are readable)
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+baseRadius = "10px"                   # rounded corners
+borderColor = "#DCE4EE"
+dataframeBorderColor = "#DCE4EE"
+dataframeHeaderBackgroundColor = "#E3ECFA"   # tinted table header row
+dataframeHeaderTextColor = "#1E3A8A"
+
+[theme.sidebar]
+backgroundColor = "#1E3A8A"           # deep navy
+secondaryBackgroundColor = "#1E40AF"  # widgets inside the sidebar
+textColor = "#FFFFFF"
+primaryColor = "#60A5FA"
+borderColor = "#2B4C9E"
