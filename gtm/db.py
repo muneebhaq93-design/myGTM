@@ -311,6 +311,20 @@ def set_request_sent(conn, person_id: int, sent: bool) -> None:
         log_history(conn, person_id, "Undid 'request sent'")
 
 
+def set_status(conn, person_id: int, status: str) -> None:
+    """Change a person's status and note it in their history."""
+    if status not in STATUSES:
+        raise ValueError(f"Unknown status {status!r}")
+    update_person(conn, person_id, status=status)
+    log_history(conn, person_id, f"Status set to {status}")
+
+
+def set_follow_up(conn, person_id: int, when: str | None) -> None:
+    """Set (or clear, with None) the next follow-up date, as 'YYYY-MM-DD'."""
+    update_person(conn, person_id, next_follow_up=when)
+    log_history(conn, person_id, f"Follow-up set for {when}" if when else "Follow-up cleared")
+
+
 def delete_person(conn, person_id: int) -> None:
     """Remove a person and everything about them (history, facts, their signals). For GDPR requests."""
     conn.execute("DELETE FROM people WHERE id = ?", (person_id,))

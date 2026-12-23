@@ -32,6 +32,7 @@ CARD_COLOURS = {
     "teal": (TEAL, "#ECFBF8"),
     "amber": (AMBER, "#FFF8EB"),
     "green": (GREEN, "#EEFBF2"),
+    "navy": (NAVY, "#EEF2FA"),   # neutral, for plain totals
 }
 
 # Badges: value -> (label shown, text colour, background colour)
@@ -148,7 +149,7 @@ def page_header(title: str, subtitle: str = "") -> None:
 
 
 def stat_card(label: str, value, colour: str = "blue", hint: str = "") -> None:
-    """A tinted card with a coloured left edge. colour: blue, teal, amber or green."""
+    """A tinted card with a coloured left edge. colour: blue, teal, amber, green or navy."""
     edge, tint = CARD_COLOURS[colour]
     hint_html = f'<div class="gtm-stat-hint">{html.escape(hint)}</div>' if hint else ""
     st.markdown(

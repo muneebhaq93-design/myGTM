@@ -21,8 +21,10 @@ code-set confidence label.
 - `gtm/importer.py` CSV/old-data import; `gtm/migrate.py` one-time upgrade from the job-hunt layout
 - `gtm/clean.py` plain-code rules (headcount ranges, country, signal date check)
 - `gtm/sources/ats.py` job board fetchers; `gtm/sources/funding.py` funding RSS parser; `gtm/sources/pages.py` source publish dates
+- `gtm/queries.py` the lists and numbers pages show (tested without Streamlit)
 - `gtm/cli.py` commands (`python -m gtm --help`)
 - `app.py` Streamlit entry point (sidebar menu); `views/` one file per page; `gtm/ui.py` shared look
+- `HOW_IT_WORKS.md` plain-language guide, updated with every page
 - `.streamlit/config.toml` theme colours; `config.yaml` keywords, regions, job board slugs, feeds
 
 ## Engine rules (Step 4 must follow these)

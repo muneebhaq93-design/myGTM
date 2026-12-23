@@ -7,11 +7,11 @@ To add a page: create views/<name>.py and add one st.Page(...) line below.
 import streamlit as st
 
 # The menu, in order. Icons come from Google's free Material icon set.
-# (Two temporary pages for now. Today, Review, People and Companies come in Step 3.)
-data_check = st.Page("views/data_check.py", title="Data check", icon=":material/table:", default=True)
-style_preview = st.Page("views/style_preview.py", title="Style preview", icon=":material/palette:")
+today = st.Page("views/today.py", title="Today", icon=":material/today:", default=True)
+# Temporary until People and Companies are built (Step 3):
+data_check = st.Page("views/data_check.py", title="Data check", icon=":material/table:")
 
-nav = st.navigation([data_check, style_preview])
+nav = st.navigation([today, data_check])
 
 st.set_page_config(page_title="My GTM", page_icon=":material/hub:", layout="wide")
 
