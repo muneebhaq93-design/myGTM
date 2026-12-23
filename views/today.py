@@ -45,8 +45,24 @@ def on_request_sent(pid: int) -> None:
     st.toast("Request marked as sent today" if sent else "Undone: request not sent")
 
 
-def on_status(pid: int) -> None:
-    db.set_status(db.connect(), pid, st.session_state[f"status_{pid}"])
+def on_status(pid: int, name: str) -> None:
+    new = st.session_state[f"status_{pid}"]
+    if new == "Skip":  # choosing Skip here works like "Not a fit" (no reason)
+        not_a_fit(pid, name, "")
+    else:
+        db.set_status(db.connect(), pid, new)
+
+
+def not_a_fit(pid: int, name: str, reason: str) -> None:
+    """Mark as Not a fit (status Skip + reason). Remember it so the Undo message can restore it."""
+    old = db.mark_not_fit(db.connect(), pid, reason)
+    st.session_state["last_not_fit"] = {"id": pid, "name": name, "reason": reason,
+                                        "old_status": old if old != "Skip" else "To connect"}
+
+
+def undo_not_fit() -> None:
+    last = st.session_state.pop("last_not_fit")
+    db.restore(db.connect(), last["id"], last["old_status"])
 
 
 def on_follow_up(pid: int) -> None:
@@ -54,8 +70,8 @@ def on_follow_up(pid: int) -> None:
     db.set_follow_up(db.connect(), pid, when.isoformat() if when else None)
 
 
-def person_row(p: dict) -> None:
-    """One person as a card: who, why now, LinkedIn, and the four quick controls."""
+def person_row(p: dict, low_signals: list[dict]) -> None:
+    """One person as a card: who, why now, LinkedIn, the quick controls and "Not a fit"."""
     pid = p["id"]
     # The database is the truth: copy each saved value into the widget before drawing it.
     st.session_state[f"sent_{pid}"] = bool(p["request_sent"])
@@ -71,28 +87,44 @@ def person_row(p: dict) -> None:
             if p["why_now_url"]:
                 why += f' <a href="{escape(p["why_now_url"])}" target="_blank" title="Source">🔗</a>'
             role = f" · {escape(p['role'])}" if p["role"] else ""
+            # Low-confidence signals stay visible, with the reason in red.
+            warnings = ""
+            for sig in low_signals:
+                what = "" if sig["url"] == p["why_now_url"] else f"{escape(sig['title'])}: "
+                warnings += (f'<br><span style="color:#B91C1C;font-size:0.85rem">⚠ Low confidence. '
+                             f'{what}{escape(sig["date_check"] or "")}</span>')
             st.markdown(
                 f'**{escape(p["name"])}** &nbsp;{type_badge(p["person_type"])}<br>'
                 f'<span style="color:#475569">{escape(p["company"])}{role}</span><br>'
-                f'<span style="color:#64748B;font-size:0.9rem">{why}</span>',
+                f'<span style="color:#64748B;font-size:0.9rem">{why}</span>{warnings}',
                 unsafe_allow_html=True)
+            # "Not a fit": one click to open, one click for the reason (optional).
+            with st.popover("Not a fit", type="tertiary"):
+                st.caption("Why? One click. They leave Today and are never suggested again.")
+                for reason in db.SKIP_REASONS:
+                    st.button(reason, key=f"nf_{pid}_{reason}", width="stretch",
+                              on_click=not_a_fit, args=(pid, p["name"], reason))
+                st.button("No reason", key=f"nf_{pid}_none", width="stretch",
+                          on_click=not_a_fit, args=(pid, p["name"], ""))
         # We never open LinkedIn ourselves: this is your pasted URL or a Google search.
         link.link_button("LinkedIn", db.linkedin_link(p, p["company"]), width="stretch",
                          help="Their profile (you pasted it)" if p["linkedin_url"]
                          else "Google search for their LinkedIn profile")
         # Turn on after you send the request (saves today's date); turn off to undo.
         sent.toggle("Sent", key=f"sent_{pid}", on_change=on_request_sent, args=(pid,))
-        status.selectbox("Status", db.STATUSES, key=f"status_{pid}", on_change=on_status, args=(pid,),
+        status.selectbox("Status", db.STATUSES, key=f"status_{pid}", on_change=on_status, args=(pid, p["name"]),
                          label_visibility="collapsed")
-        follow.date_input("Follow up", key=f"followup_{pid}", on_change=on_follow_up, args=(pid,),
-                          label_visibility="collapsed", format="DD/MM/YYYY")
+        # value=None matters: Streamlit only shows the "clear" (x) on a date box whose
+        # starting value is empty. Without it you could never remove a follow-up date.
+        follow.date_input("Follow up", value=None, key=f"followup_{pid}", on_change=on_follow_up,
+                          args=(pid,), label_visibility="collapsed", format="DD/MM/YYYY")
         with ib:
             if icebreaker_button(pid):
                 st.toast("Ice breakers come in Step 5.")
 
 
 # Column widths for a person row: who | LinkedIn | Sent | Status | Follow up | ▶
-COLUMNS = [4, 1.2, 1.1, 1.7, 1.8, 0.6]
+COLUMNS = [3.8, 1.2, 1.1, 1.7, 2.0, 0.6]
 
 
 def column_labels() -> None:
@@ -109,10 +141,19 @@ def section(title: str, people: list[dict], empty: str) -> None:
         return
     column_labels()
     for p in people:
-        person_row(p)
+        person_row(p, low_by_company.get(p["company_id"], []))
 
+
+# ---- Undo message after "Not a fit" ------------------------------------------------------
+last = st.session_state.get("last_not_fit")
+if last:
+    msg, btn = st.columns([5, 1], vertical_alignment="center")
+    because = f" ({last['reason'].lower()})" if last["reason"] else ""
+    msg.info(f"{last['name']} marked as not a fit{because}. Find them later under People → Not a fit.")
+    btn.button("Undo", on_click=undo_not_fit, width="stretch")
 
 # ---- The three lists (each person shows only once) ------------------------------------
+low_by_company = queries.low_signals_by_company(conn)
 new_today = queries.todays_people(conn, today)
 shown = {p["id"] for p in new_today}
 due = [p for p in queries.follow_ups_due(conn, today) if p["id"] not in shown]

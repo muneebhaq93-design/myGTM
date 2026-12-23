@@ -88,13 +88,13 @@ def save_company(conn, rec: dict) -> int:
 def save_person(conn, company_id: int, name: str, role: str = "", source: str = "",
                 linkedin_url: str = "", stage: str = "Not started", next_follow_up: str = "",
                 date_added: str = "") -> int:
-    """Add a person you chose yourself: already approved and on that day's list (date_added)."""
+    """Add a person you chose yourself; they join that day's list (date_added)."""
     ctype = conn.execute("SELECT company_type FROM companies WHERE id = ?", (company_id,)).fetchone()[0]
     day = date_added or date.today().isoformat()
     pid, new = db.add_person(
         conn, company_id, name, role=role,
         person_type="agency_owner" if ctype == "agency" else "saas_founder",
-        linkedin_url=linkedin_url, review="approved",
+        linkedin_url=linkedin_url,
         status=STAGE_TO_STATUS.get(stage or "Not started", "To connect"),
         next_follow_up=next_follow_up or None, date_added=day)
     if role:

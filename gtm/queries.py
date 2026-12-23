@@ -22,13 +22,13 @@ def _rows(conn, where: str, params=(), order: str = "c.score DESC, p.id") -> lis
 
 
 def todays_people(conn, today: str | None = None) -> list[dict]:
-    """Approved people who joined the list today (the daily 20)."""
-    return _rows(conn, "p.review = 'approved' AND p.date_added = ?", (_today(today),))
+    """People who joined the list today (the daily 20), minus anyone marked Not a fit."""
+    return _rows(conn, "p.date_added = ? AND p.status != 'Skip'", (_today(today),))
 
 
 def follow_ups_due(conn, today: str | None = None) -> list[dict]:
     """Anyone whose follow-up date is today or earlier (not skipped), oldest first."""
-    return _rows(conn, "p.review = 'approved' AND p.status != 'Skip' "
+    return _rows(conn, "p.status != 'Skip' "
                        "AND p.next_follow_up IS NOT NULL AND p.next_follow_up <= ?",
                  (_today(today),), order="p.next_follow_up, p.id")
 
@@ -40,7 +40,7 @@ def earlier_not_sent(conn, today: str | None = None) -> list[dict]:
     tomorrow, so a row never vanishes while you are working on it and you can undo."""
     t = _today(today)
     changed_today = "EXISTS (SELECT 1 FROM history h WHERE h.person_id = p.id AND h.happened_on = ?)"
-    return _rows(conn, "p.review = 'approved' AND p.date_added < ? "
+    return _rows(conn, "p.date_added < ? AND p.status != 'Skip' "
                        f"AND ((p.request_sent = 0 AND p.status = 'To connect') OR {changed_today})",
                  (t, t), order="p.date_added DESC, c.score DESC, p.id")
 
@@ -50,9 +50,17 @@ def today_stats(conn, today: str | None = None) -> dict:
     one = lambda sql, *params: conn.execute(sql, params).fetchone()[0]
     t = _today(today)
     return {
-        "added_today": one("SELECT COUNT(*) FROM people WHERE review = 'approved' AND date_added = ?", t),
-        "total": one("SELECT COUNT(*) FROM people WHERE review = 'approved'"),
+        "added_today": one("SELECT COUNT(*) FROM people WHERE date_added = ? AND status != 'Skip'", t),
+        "total": one("SELECT COUNT(*) FROM people WHERE status != 'Skip'"),
         "requests_sent": one("SELECT COUNT(*) FROM people WHERE request_sent = 1"),
         "waiting": one("SELECT COUNT(*) FROM people WHERE status = 'Request sent'"),
         "in_conversation": one("SELECT COUNT(*) FROM people WHERE status = 'In conversation'"),
     }
+
+
+def low_signals_by_company(conn) -> dict[int, list[dict]]:
+    """Low-confidence signals, grouped by company id, so cards can show them with the reason."""
+    groups: dict[int, list[dict]] = {}
+    for r in conn.execute("SELECT * FROM signals WHERE confidence = 'low' ORDER BY id"):
+        groups.setdefault(r["company_id"], []).append(dict(r))
+    return groups

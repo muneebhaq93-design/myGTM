@@ -22,6 +22,19 @@ def needs_migration(conn) -> bool:
     return "stage" in cols
 
 
+def update_columns(conn) -> None:
+    """Small changes to the people table made after the first version. Safe to run every time.
+    - adds skip_reason (why someone is "Not a fit")
+    - removes the old review column (the Review step was dropped); skipped ones become Skip"""
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(people)")]
+    if "skip_reason" not in cols:
+        conn.execute("ALTER TABLE people ADD COLUMN skip_reason TEXT")
+    if "review" in cols:
+        conn.execute("UPDATE people SET status = 'Skip' WHERE review = 'skipped'")
+        conn.execute("ALTER TABLE people DROP COLUMN review")
+    conn.commit()
+
+
 def run(conn, path) -> None:
     from . import db, importer  # imported here to avoid a circular import
 

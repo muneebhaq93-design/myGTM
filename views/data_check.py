@@ -18,7 +18,7 @@ def table(sql: str) -> pd.DataFrame:
 
 st.header("People")
 st.dataframe(table(
-    "SELECT p.name AS Person, p.person_type, p.role, c.name AS company, p.why_now, p.status, p.review, "
+    "SELECT p.name AS Person, p.person_type, p.role, c.name AS company, p.why_now, p.status, p.skip_reason, "
     "p.date_added, p.request_sent FROM people p JOIN companies c ON c.id = p.company_id "
     "ORDER BY p.date_added DESC, p.id"), hide_index=True, width="stretch")
 

@@ -151,10 +151,10 @@ def cmd_list(args, conn, cfg):
 def cmd_people(args, conn, cfg):
     """People, newest first."""
     for r in conn.execute(
-            "SELECT p.id, p.name, p.person_type, c.name AS company, p.status, p.review, p.why_now "
+            "SELECT p.id, p.name, p.person_type, c.name AS company, p.status, p.skip_reason, p.why_now "
             "FROM people p JOIN companies c ON c.id = p.company_id ORDER BY p.date_added DESC, p.id DESC"):
         print(f"{r['id']:>4}  {r['name']:<24} {r['person_type'] or '-':<13} {r['company']:<28} "
-              f"{r['status']:<12} {r['review']:<9} {r['why_now'] or ''}")
+              f"{r['status']:<12} {r['skip_reason'] or '':<12} {r['why_now'] or ''}")
 
 
 def main(argv=None):

@@ -31,7 +31,7 @@ def test_import_csv_makes_companies_people_and_facts(tmp_path, monkeypatch):
     assert lumenfold["country"] == "Canada" and lumenfold["funding_status"] == "funded"
     grace = dict(conn.execute("SELECT * FROM people WHERE name = 'Grace Mbeki'").fetchone())
     assert grace["why_now"].startswith("Raised $5M Series A")
-    assert grace["review"] == "approved" and grace["status"] == "To connect"
+    assert grace["status"] == "To connect" and grace["date_added"]
 
     # Facts keep their source; a guessed company type is low confidence.
     facts = {f["field"]: f for f in db.facts_for(conn, lumenfold["id"])}
@@ -126,3 +126,18 @@ def test_migrates_old_job_hunt_database(tmp_path):
     # Connecting again does not migrate twice.
     conn.close()
     assert db.connect(path).execute("SELECT COUNT(*) FROM people").fetchone()[0] == 1
+
+
+def test_update_columns_drops_review_and_adds_skip_reason(tmp_path):
+    path = tmp_path / "t.db"
+    conn = db.connect(path)
+    conn.execute("ALTER TABLE people DROP COLUMN skip_reason")      # pretend: the Step 1 layout
+    conn.execute("ALTER TABLE people ADD COLUMN review TEXT DEFAULT 'pending'")
+    cid = db.upsert_company(conn, "Acme")
+    conn.execute("INSERT INTO people (company_id, name, review) VALUES (?, 'Old Skip', 'skipped')", (cid,))
+    conn.commit(); conn.close()
+
+    conn = db.connect(path)                                          # upgrades on connect
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(people)")]
+    assert "review" not in cols and "skip_reason" in cols
+    assert conn.execute("SELECT status FROM people WHERE name = 'Old Skip'").fetchone()[0] == "Skip"

@@ -37,7 +37,15 @@ code-set confidence label.
   saved in `signals.date_check`. (`python -m gtm check-dates` re-checks all signals.)
 - **Confidence** (facts): 2+ different sources agree = high, one source = medium, our own
   inference = low. Set by code only, never AI.
-- **date_added** is the one date for a person: the day they joined the list.
+- **date_added** is the one date for a person: the day they joined the Today list.
+- **Daily run, no approval step:** new people go straight to Today. Each run adds **up to 20**
+  new people, ranked by score, stamped with today's date. Extra people found that day are kept
+  with an empty date_added and can fill a later day. A slot freed during the day (someone marked
+  "Not a fit") is **never refilled**.
+- **Skipped people:** "Not a fit" sets status Skip plus an optional `skip_reason` (Wrong size,
+  Wrong region, Not GTM, Inactive, Other). The engine must **never suggest a skipped person
+  again**: `add_person` refuses duplicates, and the daily run must never put a Skip person on
+  Today. Skipped people stay in the database; the People page can restore them.
 
 ## Commands
 - Install: `python -m pip install -r requirements.txt`

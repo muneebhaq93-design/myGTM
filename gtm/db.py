@@ -21,7 +21,8 @@ DB_PATH = ROOT / "data" / "pipeline.db"
 COMPANY_TYPES = ["agency", "saas"]
 PERSON_TYPES = ["agency_owner", "saas_founder"]
 FUNDING_STATUSES = ["funded", "bootstrapped", "unknown"]
-REVIEW = ["pending", "approved", "skipped"]
+# One-click reasons for "Not a fit" (saved with the person, shown on the People page).
+SKIP_REASONS = ["Wrong size", "Wrong region", "Not GTM", "Inactive", "Other"]
 STATUSES = ["To connect", "Request sent", "Connected", "Engaging",
             "Follow up", "In conversation", "Skip"]
 
@@ -60,12 +61,12 @@ CREATE TABLE IF NOT EXISTS people (
     linkedin_url TEXT,            -- only a URL YOU pasted; otherwise we show a Google search link
     why_now TEXT,                 -- one line from the company's top signal (no AI)
     why_now_url TEXT,             -- the source of that signal
-    date_added TEXT,              -- the day this person joined your list (people still waiting
-                                  -- in Review get the day they are approved, see Step 4)
-    review TEXT DEFAULT 'pending',            -- 'pending' | 'approved' | 'skipped'
+    date_added TEXT,              -- the day this person joined your Today list (empty = found,
+                                  -- waiting for a free slot on a later day; see Engine rules)
     request_sent INTEGER DEFAULT 0,           -- 1 = you sent a connection request
     request_sent_on TEXT,
     status TEXT DEFAULT 'To connect',
+    skip_reason TEXT,             -- why you marked them "Not a fit" (status Skip)
     next_follow_up TEXT,
     notes TEXT,
     pasted_linkedin_text TEXT,    -- posts or "about" text you paste in by hand
@@ -116,6 +117,7 @@ def connect(path: Path | str = DB_PATH) -> sqlite3.Connection:
         migrate.run(conn, path)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    migrate.update_columns(conn)  # small column changes made after the first version
     return conn
 
 
@@ -266,8 +268,9 @@ def facts_for(conn, company_id: int, person_id: int | None = None) -> list[sqlit
 # ---- People ----------------------------------------------------------------------
 
 def add_person(conn, company_id: int, name: str, role: str = "", person_type: str = "",
-               linkedin_url: str = "", review: str = "pending", **fields) -> tuple[int, bool]:
-    """Add a person unless they already exist at this company.
+               linkedin_url: str = "", **fields) -> tuple[int, bool]:
+    """Add a person unless they already exist at this company (so a skipped person is
+    never added again). They join today's list unless you pass date_added=None.
     Returns (person_id, True if new)."""
     name = name.strip()
     row = conn.execute("SELECT id FROM people WHERE company_id = ? AND name = ?",
@@ -276,7 +279,7 @@ def add_person(conn, company_id: int, name: str, role: str = "", person_type: st
         return row["id"], False
     cols = {"company_id": company_id, "name": name, "role": role.strip(),
             "person_type": person_type or None, "linkedin_url": linkedin_url.strip() or None,
-            "review": review, "date_added": _today(), **fields}
+            "date_added": _today(), **fields}
     cur = conn.execute(
         f"INSERT INTO people ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
         list(cols.values()))
@@ -323,6 +326,21 @@ def set_follow_up(conn, person_id: int, when: str | None) -> None:
     """Set (or clear, with None) the next follow-up date, as 'YYYY-MM-DD'."""
     update_person(conn, person_id, next_follow_up=when)
     log_history(conn, person_id, f"Follow-up set for {when}" if when else "Follow-up cleared")
+
+
+def mark_not_fit(conn, person_id: int, reason: str = "") -> str:
+    """'Not a fit': status Skip plus an optional reason. They stay in the database and the
+    engine never suggests them again. Returns their old status, so it can be undone."""
+    old = conn.execute("SELECT status FROM people WHERE id = ?", (person_id,)).fetchone()["status"]
+    update_person(conn, person_id, status="Skip", skip_reason=reason or None)
+    log_history(conn, person_id, f"Not a fit ({reason})" if reason else "Not a fit")
+    return old
+
+
+def restore(conn, person_id: int, status: str = "To connect") -> None:
+    """Undo 'Not a fit': give them back a status and clear the reason."""
+    update_person(conn, person_id, status=status, skip_reason=None)
+    log_history(conn, person_id, f"Restored as {status}")
 
 
 def delete_person(conn, person_id: int) -> None:
