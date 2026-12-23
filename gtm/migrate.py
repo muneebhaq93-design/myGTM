@@ -14,6 +14,7 @@ import sqlite3
 from pathlib import Path
 
 BACKUP_NAME = "pipeline-backup-before-my-gtm.db"
+TYPES_BACKUP_NAME = "pipeline-backup-before-profile-types.db"
 
 
 def needs_migration(conn) -> bool:
@@ -22,16 +23,31 @@ def needs_migration(conn) -> bool:
     return "stage" in cols
 
 
-def update_columns(conn) -> None:
+def update_columns(conn, path=None) -> None:
     """Small changes to the people table made after the first version. Safe to run every time.
     - adds skip_reason (why someone is "Not a fit")
-    - removes the old review column (the Review step was dropped); skipped ones become Skip"""
+    - removes the old review column (the Review step was dropped); skipped ones become Skip
+    - old built-in type names -> profile type keys; old signal kind agency_news -> new_service"""
     cols = [r[1] for r in conn.execute("PRAGMA table_info(people)")]
     if "skip_reason" not in cols:
         conn.execute("ALTER TABLE people ADD COLUMN skip_reason TEXT")
     if "review" in cols:
         conn.execute("UPDATE people SET status = 'Skip' WHERE review = 'skipped'")
         conn.execute("ALTER TABLE people DROP COLUMN review")
+    # Types now come from the ICP profile, where a person has the same key as their company.
+    # Save a full copy first, the first time there is anything to rename.
+    old = conn.execute("SELECT COUNT(*) FROM people WHERE person_type IN ('agency_owner', 'saas_founder')"
+                       ).fetchone()[0]
+    if old and path and str(path) != ":memory:":
+        backup = Path(path).with_name(TYPES_BACKUP_NAME)
+        if not backup.exists():
+            dest = sqlite3.connect(backup)
+            conn.backup(dest)
+            dest.close()
+            print(f"My GTM: saved a backup to {backup} before renaming person types")
+    conn.execute("UPDATE people SET person_type = 'agency' WHERE person_type = 'agency_owner'")
+    conn.execute("UPDATE people SET person_type = 'saas' WHERE person_type = 'saas_founder'")
+    conn.execute("UPDATE signals SET kind = 'new_service' WHERE kind = 'agency_news'")
     conn.commit()
 
 

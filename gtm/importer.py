@@ -3,7 +3,7 @@ companies + people + signals + facts. Used by `python -m gtm import-csv` and by 
 import re
 from datetime import date
 
-from . import db
+from . import db, profiles
 from .clean import country_from_hq, normalize_headcount
 
 # Old job-hunt stages -> new person statuses.
@@ -36,8 +36,9 @@ def split_founders(text: str) -> list[tuple[str, str]]:
 
 
 def guess_company_type(what_they_do: str) -> str:
-    """Our own guess (so it is stored as low confidence): agencies say 'agency' somewhere."""
-    return "agency" if "agency" in (what_they_do or "").lower() else "saas"
+    """Our own guess (so it is stored as low confidence), using the active ICP profile's
+    company type keywords. See profiles.guess_company_type."""
+    return profiles.guess_company_type(profiles.active(), what_they_do)
 
 
 def save_company(conn, rec: dict) -> int:
@@ -93,7 +94,7 @@ def save_person(conn, company_id: int, name: str, role: str = "", source: str = 
     day = date_added or date.today().isoformat()
     pid, new = db.add_person(
         conn, company_id, name, role=role,
-        person_type="agency_owner" if ctype == "agency" else "saas_founder",
+        person_type=ctype,   # a person's type is their company's type
         linkedin_url=linkedin_url,
         status=STAGE_TO_STATUS.get(stage or "Not started", "To connect"),
         next_follow_up=next_follow_up or None, date_added=day)

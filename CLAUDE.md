@@ -1,11 +1,14 @@
 # My GTM
 
-A free, Clay-style table for growing the owner's LinkedIn network with the right people.
-Two target types only: (1) owners/founders of GTM, outbound, Clay and B2B marketing agencies,
-any country; (2) US SaaS founders, under 50 people, funded or bootstrapped. Discovery is
-company-first, outreach is person-first: 20 new people join a permanent list each day
-(never removed, only marked Skip). Every enriched fact keeps its source URL and a
-code-set confidence label.
+A free, Clay-style table for how ONE person goes to market by networking with their ICP:
+job seekers, freelancers, service providers, writers, developers. Who to target lives in an
+ICP profile (`profiles/*.yaml`, one active); **nothing about any one person's ICP is
+hard-coded** (no company types, regions, titles or keywords in the code). The shipped example
+is the owner's (job seeker): GTM/outbound/Clay/B2B marketing agencies of 5-30 people in the
+US, UK, Ireland, Netherlands, Nordics, Canada or UAE, plus US
+SaaS founders under 50 people, funded or bootstrapped. Discovery is company-first, outreach is
+person-first: new people join a permanent list (never removed, only marked Skip). Every
+enriched fact keeps its source URL and a code-set confidence label.
 
 ## Hard rules
 - **Never scrape or fetch linkedin.com**, not even the owner's profile. No LinkedIn APIs,
@@ -19,6 +22,10 @@ code-set confidence label.
   never committed, and if a key is missing that source is skipped with a clear message.
 - All LinkedIn actions (follow, comment, connect, message) are done by the owner by hand.
   The tool only researches, suggests, and reminds.
+- **Colours live in two places only:** `gtm/ui.py` and `.streamlit/config.toml`. Page files
+  (`views/`, `gtm/panels.py`) never contain a colour code; they use `ui.text(..., "muted")`,
+  the badge helpers and the `gtm-*` CSS classes, so a rebrand is one file.
+- **Tests never touch `data/pipeline.db`**: use a temp database or a copy.
 
 ## Layout
 - `gtm/db.py` SQLite schema (companies, people, signals, facts, history) and helpers (data/pipeline.db, not committed)
@@ -26,13 +33,19 @@ code-set confidence label.
 - `gtm/clean.py` plain-code rules (headcount ranges, country, signal date check)
 - `gtm/sources/ats.py` job board fetchers; `gtm/sources/funding.py` funding RSS parser; `gtm/sources/pages.py` source publish dates
 - `gtm/queries.py` the lists and numbers pages show (tested without Streamlit)
+- `gtm/profiles.py` ICP profiles: goal presets, load/save/validate, the active profile;
+  `profiles/*.yaml` the saved profiles, `profiles/active.txt` which one is in use
 - `gtm/panels.py` detail-panel pieces shared by People and Companies (facts, sources, signals)
 - `gtm/cli.py` commands (`python -m gtm --help`)
 - `app.py` Streamlit entry point (sidebar menu); `views/` one file per page; `gtm/ui.py` shared look
 - `HOW_IT_WORKS.md` plain-language guide, updated with every page
-- `.streamlit/config.toml` theme colours; `config.yaml` keywords, regions, job board slugs, feeds
+- `.streamlit/config.toml` theme colours; `config.yaml` source settings only (job board slugs, feed URLs)
 
 ## Engine rules (Step 4 must follow these)
+- **Everything comes from the active ICP profile** (`profiles.active()`): company types with
+  their keywords, regions, headcount_min/max and funding; decision-maker titles and areas; hiring
+  keywords; exclusions; which signals count with `fresh_days` and `points`; which sources are
+  on. Company and person types are the profile's type keys; labels come from the profile.
 - **Headcount** is always a number ("12") or a range (1-10, 11-50, 51-200, 201-500, 501-1000,
   1001+), via `clean.normalize_headcount`. Guesses get low confidence; the original wording is
   kept as a `headcount_as_found` fact.

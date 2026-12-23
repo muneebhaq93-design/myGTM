@@ -5,11 +5,12 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
-from gtm import db, panels, queries
-from gtm.ui import TYPE_BADGES, apply_theme, card, page_header, status_badge, type_badge
+from gtm import db, panels, profiles, queries
+from gtm.ui import apply_theme, card, page_header, status_badge, text, type_badge
 
 apply_theme()
 conn = db.connect()
+profile = profiles.active()   # the company types come from your ICP profile
 companies = queries.all_companies(conn)
 
 page_header("Companies", f"{len(companies)} companies found. Discovery starts here; outreach happens with their people.")
@@ -17,7 +18,8 @@ page_header("Companies", f"{len(companies)} companies found. Discovery starts he
 # ---- Filters -----------------------------------------------------------------------------
 f1, f2, f3, f4 = st.columns([2.4, 1.3, 1.5, 1.5], vertical_alignment="bottom")
 search = f1.text_input("Search", placeholder="Company, what they do or tech stack")
-kind = f2.selectbox("Type", ["All", "Agency", "SaaS"])
+kinds = {t["label"]: t["key"] for t in profile["company_types"]}
+kind = f2.selectbox("Type", ["All"] + list(kinds))
 countries = sorted({c["country"] for c in companies if c["country"]})
 country = f3.selectbox("Country", ["All"] + countries)
 funding = f4.selectbox("Funding", ["All", "Funded", "Bootstrapped", "Unknown"])
@@ -28,7 +30,7 @@ def keep(c: dict) -> bool:
     text = f"{c['name']} {c['what_they_do'] or ''} {c['tech_stack'] or ''}".lower()
     if search and search.lower() not in text:
         return False
-    if kind != "All" and c["company_type"] != kind.lower():
+    if kind != "All" and c["company_type"] != kinds[kind]:
         return False
     if country != "All" and c["country"] != country:
         return False
@@ -46,7 +48,7 @@ with left:
     st.caption(f"{len(rows)} of {len(companies)} shown · click a company for details")
     table = pd.DataFrame([{
         "Company": c["name"],
-        "Type": TYPE_BADGES.get(c["company_type"] or "", ("",))[0],
+        "Type": profiles.type_label(profile, c["company_type"]),
         "Country": c["country"] or "",
         "Headcount": c["headcount"] or "",
         "Funding": (c["funding_status"] or "unknown").capitalize(),
@@ -98,9 +100,10 @@ with right:
         st.stop()
 
     with card("company_detail"):
-        st.markdown(f"<div style='font-size:1.6rem;font-weight:800;line-height:1.2'>{escape(c['name'])}</div>"
-                    f"<div style='color:#64748B;margin-top:0.2rem'>Found {c['date_found'] or 'on an unknown date'}"
-                    f"{' · score ' + str(c['score']) if c['score'] is not None else ''}</div>",
+        found = f"Found {c['date_found'] or 'on an unknown date'}"
+        found += f" · score {c['score']}" if c["score"] is not None else ""
+        st.markdown(f"<div class='gtm-name'>{escape(c['name'])}</div>"
+                    f"<div class='gtm-gap'>{text(found, 'muted')}</div>",
                     unsafe_allow_html=True)
         tab_co, tab_sig, tab_people = st.tabs(["Company", "Signals", f"People ({c['people_count']})"])
         with tab_co:
@@ -115,9 +118,9 @@ with right:
                 st.caption("No people found at this company yet.")
             for p in people:
                 who, btn = st.columns([3, 1], vertical_alignment="center")
-                role = f"<br><span style='color:#64748B'>{escape(p['role'])}</span>" if p["role"] else ""
+                role = "<br>" + text(escape(p["role"]), "muted") if p["role"] else ""
                 reason = f" ({escape(p['skip_reason'])})" if p["status"] == "Skip" and p["skip_reason"] else ""
-                who.markdown(f"<b>{escape(p['name'])}</b> &nbsp;{type_badge(p['person_type'])} "
+                who.markdown(f"<b>{escape(p['name'])}</b> &nbsp;{type_badge(p['person_type'], person=True)} "
                              f"{status_badge(p['status'])}{reason}{role}", unsafe_allow_html=True)
                 if btn.button("Open", key=f"open_person_{p['id']}", width="stretch",
                               on_click=open_person, args=(p["id"], p["status"] == "Skip")):

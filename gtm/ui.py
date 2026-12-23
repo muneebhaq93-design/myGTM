@@ -14,6 +14,8 @@ import html
 import pandas as pd
 import streamlit as st
 
+from . import profiles
+
 # ---- The palette (one place, so every page uses the same colours) -----------------
 BLUE = "#2563EB"
 TEAL = "#14B8A6"
@@ -35,13 +37,16 @@ CARD_COLOURS = {
     "navy": (NAVY, "#EEF2FA"),   # neutral, for plain totals
 }
 
-# Badges: value -> (label shown, text colour, background colour)
-TYPE_BADGES = {
-    "agency_owner": ("Agency owner", "#6D28D9", "#EDE9FE"),
-    "saas_founder": ("SaaS founder", "#1D4ED8", "#DBEAFE"),
-    "agency": ("Agency", "#6D28D9", "#EDE9FE"),
-    "saas": ("SaaS", "#1D4ED8", "#DBEAFE"),
-}
+# Company type badges: (text colour, background). The types come from your ICP profile:
+# the first type gets the first colour pair, the second the second, and so on.
+TYPE_COLOURS = [
+    ("#6D28D9", "#EDE9FE"),   # purple
+    ("#1D4ED8", "#DBEAFE"),   # blue
+    ("#0F766E", "#CCFBF1"),   # teal
+    ("#B45309", "#FEF3C7"),   # amber
+    ("#BE185D", "#FCE7F3"),   # pink
+]
+GREY_BADGE = ("#475569", "#E2E8F0")   # anything unknown
 STATUS_BADGES = {
     "To connect": ("#475569", "#E2E8F0"),       # grey
     "Request sent": ("#0F766E", "#CCFBF1"),     # teal
@@ -132,6 +137,16 @@ html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp text
 }}
 [class*="st-key-ib_"] button:hover {{ background: #0D9488 !important; border-color: #0D9488 !important; }}
 [class*="st-key-ib_"] button p {{ color: #FFFFFF !important; }}
+
+/* ---------- Text styles the pages use (so no page file holds a colour) ---------- */
+.gtm-name {{ font-size: 1.6rem; font-weight: 800; line-height: 1.2; color: {TEXT}; }}
+.gtm-sub {{ color: #475569; }}                        /* company and role under a name */
+.gtm-muted {{ color: {MUTED}; }}
+.gtm-small {{ font-size: 0.9rem; }}
+.gtm-faint {{ color: #94A3B8; }}                      /* "unknown" */
+.gtm-warn {{ color: #B91C1C; font-size: 0.85rem; }}   /* low-confidence reasons */
+.gtm-gap {{ margin-top: 0.3rem; }}
+.gtm-line {{ margin: 0.3rem 0; }}
 </style>
 """
 
@@ -163,19 +178,28 @@ def _badge(label: str, fg: str, bg: str) -> str:
     return f'<span class="gtm-badge" style="color:{fg};background:{bg}">{html.escape(label)}</span>'
 
 
-def type_badge(kind: str | None) -> str:
-    """Purple for agencies / agency owners, blue for SaaS. Returns HTML for st.markdown(..., unsafe_allow_html=True)."""
-    label, fg, bg = TYPE_BADGES.get(kind or "", (kind or "Unknown", "#475569", "#E2E8F0"))
-    return _badge(label, fg, bg)
+def type_badge(kind: str | None, person: bool = False) -> str:
+    """A company type from the active ICP profile, e.g. 'Agency' (or 'Agency owner' for a
+    person). Returns HTML for st.markdown(..., unsafe_allow_html=True)."""
+    profile = profiles.active()
+    keys = [t["key"] for t in profile["company_types"]]
+    fg, bg = TYPE_COLOURS[keys.index(kind) % len(TYPE_COLOURS)] if kind in keys else GREY_BADGE
+    return _badge(profiles.type_label(profile, kind, person) or "Unknown", fg, bg)
+
+
+def text(html_text: str, *styles: str) -> str:
+    """Wrap HTML in the text styles above: text("Found today", "muted") -> a grey span."""
+    classes = " ".join(f"gtm-{s}" for s in styles)
+    return f'<span class="{classes}">{html_text}</span>'
 
 
 def status_badge(status: str | None) -> str:
-    fg, bg = STATUS_BADGES.get(status or "", ("#475569", "#E2E8F0"))
+    fg, bg = STATUS_BADGES.get(status or "", GREY_BADGE)
     return _badge(status or "To connect", fg, bg)
 
 
 def confidence_badge(confidence: str | None) -> str:
-    fg, bg = CONFIDENCE_BADGES.get(confidence or "", ("#475569", "#E2E8F0"))
+    fg, bg = CONFIDENCE_BADGES.get(confidence or "", GREY_BADGE)
     return _badge(confidence or "unchecked", fg, bg)
 
 

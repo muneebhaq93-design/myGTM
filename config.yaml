@@ -1,21 +1,5 @@
-# What counts as a relevant role (matched case-insensitively against job titles)
-role_keywords:
-  - revenue operations
-  - revops
-  - rev ops
-  - gtm engineer
-  - gtm operations
-  - go-to-market operations
-  - sales operations
-  - marketing operations
-  - growth operations
-  - crm
-  - hubspot
-  - salesforce admin
-  - marketing automation
-
-# Regions you are targeting (used for funding-news filtering and scoring)
-target_regions: [us, usa, united states, uk, london, united kingdom, ireland, europe, eu, canada, toronto, vancouver, uae, dubai, abu dhabi, gcc, saudi, riyadh]
+# Source settings only. WHO you want to meet (company types, regions, titles, keywords,
+# signals and which sources are on) lives in your ICP profile: profiles/*.yaml.
 
 # Public job boards to check. Add company slugs as you find them:
 #  greenhouse: the part after boards.greenhouse.io/ or job-boards.greenhouse.io/

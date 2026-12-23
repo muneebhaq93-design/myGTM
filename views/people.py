@@ -8,12 +8,12 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
-from gtm import db, panels, queries
-from gtm.ui import (TYPE_BADGES, apply_theme, card, icebreaker_button, page_header,
-                    status_badge, type_badge)
+from gtm import db, panels, profiles, queries
+from gtm.ui import apply_theme, card, icebreaker_button, page_header, status_badge, text, type_badge
 
 apply_theme()
 conn = db.connect()
+profile = profiles.active()   # the person types (labels) come from your ICP profile
 everyone = queries.all_people(conn)
 active = [p for p in everyone if p["status"] != "Skip"]
 skipped = [p for p in everyone if p["status"] == "Skip"]
@@ -76,7 +76,9 @@ search = f1.text_input("Search", placeholder="Name, company or why now")
 dates = sorted({p["date_added"] for p in people if p["date_added"]}, reverse=True)
 day = f2.selectbox("Date added", ["All dates"] + dates)
 sent = f3.selectbox("Request sent", ["All", "Yes", "No"])
-kind = f4.selectbox("Type", ["All", "Agency owner", "SaaS founder"])
+# Type options from the profile: label shown -> the key stored on each person.
+kinds = {t["person_label"]: t["key"] for t in profile["company_types"]}
+kind = f4.selectbox("Type", ["All"] + list(kinds))
 statuses = f5.multiselect("Status", [s for s in db.STATUSES if s != "Skip"], placeholder="All statuses",
                           disabled=not_fit_view)
 countries = sorted({p["country"] for p in people if p["country"]})
@@ -91,7 +93,7 @@ def keep(p: dict) -> bool:
         return False
     if sent != "All" and bool(p["request_sent"]) != (sent == "Yes"):
         return False
-    if kind != "All" and p["person_type"] != {"Agency owner": "agency_owner", "SaaS founder": "saas_founder"}[kind]:
+    if kind != "All" and p["person_type"] != kinds[kind]:
         return False
     if statuses and p["status"] not in statuses:
         return False
@@ -110,7 +112,7 @@ with left:
     table = pd.DataFrame([{
         "Name": p["name"],
         "Sent": bool(p["request_sent"]),
-        "Type": TYPE_BADGES.get(p["person_type"] or "", ("",))[0],
+        "Type": profiles.type_label(profile, p["person_type"], person=True),
         "Company": p["company"],
         # In the Not a fit view, the reason is more useful than "why now".
         "Why now": (p["skip_reason"] or "No reason given") if not_fit_view else (p["why_now"] or ""),
@@ -156,8 +158,8 @@ with right:
 
     with card("person_detail"):
         role = f"{escape(p['role'])} at " if p["role"] else ""
-        st.markdown(f"<div style='font-size:1.6rem;font-weight:800;line-height:1.2'>{escape(p['name'])}</div>"
-                    f"<div style='margin-top:0.4rem'>{type_badge(p['person_type'])} &nbsp;{status_badge(p['status'])}</div>"
+        st.markdown(f"<div class='gtm-name'>{escape(p['name'])}</div>"
+                    f"<div class='gtm-gap'>{type_badge(p['person_type'], person=True)} &nbsp;{status_badge(p['status'])}</div>"
                     f"{role}<b>{escape(company['name'])}</b>", unsafe_allow_html=True)
         if p["status"] == "Skip":
             reason = p["skip_reason"] or "no reason given"

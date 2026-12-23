@@ -1,7 +1,7 @@
 """SQLite storage for My GTM. One file (data/pipeline.db), no server, free.
 
 Tables
-  companies  one row per company we found (agency or SaaS)
+  companies  one row per company we found (its type comes from your ICP profile)
   people     one row per person we may connect with; each belongs to a company
   signals    dated reasons to reach out now (funding, hiring, posts, news...)
   facts      every enriched fact with its source URL and a confidence label
@@ -18,8 +18,8 @@ from .config import ROOT
 
 DB_PATH = ROOT / "data" / "pipeline.db"
 
-COMPANY_TYPES = ["agency", "saas"]
-PERSON_TYPES = ["agency_owner", "saas_founder"]
+# Company and person TYPES are not listed here: they come from your ICP profile
+# (gtm/profiles.py), so nothing about one person's ICP is built into the code.
 FUNDING_STATUSES = ["funded", "bootstrapped", "unknown"]
 # One-click reasons for "Not a fit" (saved with the person, shown on the People page).
 SKIP_REASONS = ["Wrong size", "Wrong region", "Not GTM", "Inactive", "Other"]
@@ -28,10 +28,12 @@ STATUSES = ["To connect", "Request sent", "Connected", "Engaging",
 
 # Signal kinds, strongest first. The first one a company has becomes its "why now".
 SIGNAL_KINDS = {
-    "funding": "Raised funding",          # in the last 90 days
-    "hiring": "Hiring a GTM role",        # GTM / sales / RevOps
-    "agency_news": "New agency, service or partner badge",
-    "news": "Recent news, podcast or launch",
+# Which ones count, and how fresh they must be, is set in your ICP profile.
+    "funding": "Raised funding",
+    "hiring": "Hiring",
+    "new_service": "New service, launch or partner badge",
+    "client_win": "Case study or client win",
+    "news": "News, interview or podcast",
     "founder_posts": "Founder posts actively",
 }
 
@@ -40,7 +42,7 @@ CREATE TABLE IF NOT EXISTS companies (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
     website TEXT,
-    company_type TEXT,            -- 'agency' | 'saas' (empty = not sorted yet)
+    company_type TEXT,            -- a company type key from your ICP profile, e.g. 'agency'
     country TEXT,
     headcount TEXT,               -- a number ("12") or a range ("11-50"); see clean.normalize_headcount
     founded_year INTEGER,
@@ -56,7 +58,7 @@ CREATE TABLE IF NOT EXISTS people (
     id INTEGER PRIMARY KEY,
     company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
     name TEXT NOT NULL COLLATE NOCASE,
-    person_type TEXT,             -- 'agency_owner' | 'saas_founder'
+    person_type TEXT,             -- the same key as their company's type (labels come from the profile)
     role TEXT,
     linkedin_url TEXT,            -- only a URL YOU pasted; otherwise we show a Google search link
     why_now TEXT,                 -- one line from the company's top signal (no AI)
@@ -117,7 +119,7 @@ def connect(path: Path | str = DB_PATH) -> sqlite3.Connection:
         migrate.run(conn, path)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
-    migrate.update_columns(conn)  # small column changes made after the first version
+    migrate.update_columns(conn, path)  # small column changes made after the first version
     return conn
 
 
@@ -202,7 +204,7 @@ def why_now_text(signal: dict | None) -> str:
         return ""
     title = signal["title"].strip()
     lead = {"funding": "Raised", "hiring": "Hiring", "news": "In the news:",
-            "agency_news": "New:", "founder_posts": "Posts about"}.get(signal["kind"], "")
+            "new_service": "New:", "client_win": "Client win:", "founder_posts": "Posts about"}.get(signal["kind"], "")
     # Do not repeat the word if the title already starts with it ("Hiring Founding GTM Engineer").
     if lead and title.lower().startswith(lead.rstrip(":").lower()):
         return title

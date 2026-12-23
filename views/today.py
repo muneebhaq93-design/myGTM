@@ -11,7 +11,7 @@ from html import escape
 import streamlit as st
 
 from gtm import db, queries
-from gtm.ui import apply_theme, card, icebreaker_button, page_header, stat_card, type_badge
+from gtm.ui import apply_theme, card, icebreaker_button, page_header, stat_card, text, type_badge
 
 apply_theme()
 conn = db.connect()
@@ -91,12 +91,11 @@ def person_row(p: dict, low_signals: list[dict]) -> None:
             warnings = ""
             for sig in low_signals:
                 what = "" if sig["url"] == p["why_now_url"] else f"{escape(sig['title'])}: "
-                warnings += (f'<br><span style="color:#B91C1C;font-size:0.85rem">⚠ Low confidence. '
-                             f'{what}{escape(sig["date_check"] or "")}</span>')
+                warnings += "<br>" + text(f'⚠ Low confidence. {what}{escape(sig["date_check"] or "")}', "warn")
             st.markdown(
-                f'**{escape(p["name"])}** &nbsp;{type_badge(p["person_type"])}<br>'
-                f'<span style="color:#475569">{escape(p["company"])}{role}</span><br>'
-                f'<span style="color:#64748B;font-size:0.9rem">{why}</span>{warnings}',
+                f'**{escape(p["name"])}** &nbsp;{type_badge(p["person_type"], person=True)}<br>'
+                f'{text(escape(p["company"]) + role, "sub")}<br>'
+                f'{text(why, "muted", "small")}{warnings}',
                 unsafe_allow_html=True)
             # "Not a fit": one click to open, one click for the reason (optional).
             with st.popover("Not a fit", type="tertiary"):

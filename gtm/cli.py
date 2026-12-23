@@ -5,7 +5,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from . import db, importer
+from . import db, importer, profiles
 from .config import ROOT, load_config
 from .clean import check_signal_date, normalize_headcount
 from .sources import ats, funding, pages
@@ -24,7 +24,7 @@ def cmd_fetch_jobs(args, conn, cfg):
                 print(f"  ! {source}/{slug}: {e}", file=sys.stderr)
                 continue
             for j in jobs:
-                if not ats.matches_role(j.title, cfg["role_keywords"]):
+                if not ats.matches_role(j.title, profiles.active()["hiring_keywords"]):
                     continue
                 cid = db.upsert_company(conn, slug.replace("-", " ").title())
                 if db.add_signal(conn, cid, "hiring", f"Hiring {j.title}", j.location, j.url, j.posted, source):
@@ -36,6 +36,7 @@ def cmd_fetch_jobs(args, conn, cfg):
 def cmd_fetch_funding(args, conn, cfg):
     """Read funding news RSS feeds and save early-stage rounds."""
     found = 0
+    regions = profiles.region_terms(profiles.active())   # None = the profile allows any country
     for url in cfg.get("funding_feeds") or []:
         try:
             items = funding.parse_feed(url, source=url)
@@ -45,7 +46,7 @@ def cmd_fetch_funding(args, conn, cfg):
         for it in items:
             if not funding.early_stage(it):
                 continue
-            if not args.all_regions and not funding.in_target_region(it, cfg["target_regions"]):
+            if not args.all_regions and regions and not funding.in_target_region(it, regions):
                 continue
             title = f"{it.amount} {it.round}".strip()
             cid = db.upsert_company(conn, it.company, funding_status="funded", last_funding=title)
@@ -157,6 +158,48 @@ def cmd_people(args, conn, cfg):
               f"{r['status']:<12} {r['skip_reason'] or '':<12} {r['why_now'] or ''}")
 
 
+# ---- ICP profiles ------------------------------------------------------------------
+
+def cmd_profiles(args, conn, cfg):
+    current = profiles.active_file()
+    for p in profiles.list_profiles():
+        mark = "*" if p["file"] == current else " "
+        print(f" {mark} {p['file']:<45} {p['name']}  ({profiles.PRESETS[p['goal']]['label']})")
+
+
+def cmd_use_profile(args, conn, cfg):
+    profiles.set_active(args.file)
+    print(f"Active profile: {profiles.active()['name']}")
+
+
+def cmd_show_profile(args, conn, cfg):
+    p = profiles.load(args.file) if args.file else profiles.active()
+    print(f"{p['name']}  [{p['file'] if 'file' in p else 'not saved'}]")
+    print(f"Goal: {profiles.PRESETS[p['goal']]['label']}")
+    for t in p["company_types"]:
+        where = ", ".join(t["regions"]) or "any country"
+        lo, hi = t["headcount_min"], t["headcount_max"]
+        size = (f"{lo}-{hi} people" if lo and hi else f"up to {hi} people" if hi
+                else f"{lo}+ people" if lo else "any size")
+        print(f"  - {t['label']} ({t['person_label']}): {where}, {size}, {'/'.join(t['funding'])}")
+    print(f"Decision makers: {', '.join(p['titles'])}; Head/VP of {', '.join(p['areas']) or '-'}")
+    print(f"Hiring keywords: {', '.join(p['hiring_keywords']) or '-'}")
+    print(f"Exclusions: {', '.join(p['exclusions']) or '-'}")
+    for kind, s in p["signals"].items():
+        state = f"within {s['fresh_days']} days, up to {s['points']} points" if s["use"] else "off"
+        print(f"  signal {kind:<14} {state}")
+    print("Sources on: " + ", ".join(k for k, on in p["sources"].items() if on))
+    issues = profiles.problems(p)
+    print("Problems: none" if not issues else "Problems:\n  - " + "\n  - ".join(issues))
+
+
+def cmd_new_profile(args, conn, cfg):
+    p = profiles.new_profile(args.goal, args.name)
+    p["company_types"] = [profiles.new_company_type("company", "Company", "Founder")]
+    file = profiles.save(p)
+    print(f"Saved profiles/{file}. Edit its company types, then: python -m gtm use-profile {file}")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="gtm", description="My GTM: grow your LinkedIn network with the right people")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -169,7 +212,8 @@ def main(argv=None):
     a = sub.add_parser("add-company", help="Add a company by hand"); a.add_argument("name")
     for opt in ("--website", "--country", "--headcount", "--what"):
         a.add_argument(opt)
-    a.add_argument("--type", choices=db.COMPANY_TYPES)
+    a.add_argument("--type", choices=[t["key"] for t in profiles.active()["company_types"]],
+                   help="A company type key from your active ICP profile")
     ap = sub.add_parser("add-person", help="Add a person to a company by hand")
     ap.add_argument("company"); ap.add_argument("name")
     ap.add_argument("--role"); ap.add_argument("--linkedin", help="A LinkedIn URL you found yourself")
@@ -177,6 +221,12 @@ def main(argv=None):
     d.add_argument("id", type=int)
     sub.add_parser("list", help="List companies")
     sub.add_parser("people", help="List people, newest first")
+    sub.add_parser("profiles", help="List saved ICP profiles (* = active)")
+    u = sub.add_parser("use-profile", help="Choose the active ICP profile"); u.add_argument("file")
+    sp = sub.add_parser("show-profile", help="Show a profile and check it for problems")
+    sp.add_argument("file", nargs="?", help="Default: the active profile")
+    n = sub.add_parser("new-profile", help="Start a new ICP profile from a goal preset")
+    n.add_argument("name"); n.add_argument("--goal", choices=list(profiles.PRESETS), default="custom")
     args = p.parse_args(argv)
     conn, cfg = db.connect(), load_config()
     {
@@ -184,4 +234,6 @@ def main(argv=None):
         "import-csv": cmd_import_csv, "export-csv": cmd_export_csv,
         "add-company": cmd_add_company, "add-person": cmd_add_person,
         "delete-person": cmd_delete_person, "list": cmd_list, "people": cmd_people,
+        "profiles": cmd_profiles, "use-profile": cmd_use_profile, "show-profile": cmd_show_profile,
+        "new-profile": cmd_new_profile,
     }[args.cmd](args, conn, cfg)

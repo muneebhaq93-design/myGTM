@@ -1,0 +1,298 @@
+"""ICP profiles: WHO you want to meet, in one file per profile (profiles/*.yaml).
+
+My GTM is how one person goes to market by networking with their ICP (ideal customer
+profile). A job seeker, a freelancer, an agency, a writer or a developer each want to meet
+different people, so nothing about the owner's own ICP lives in the code. Everything the
+engine and the score use comes from the ACTIVE profile:
+
+  goal               job_seeker | service_provider | writer_creator | custom
+  company_types      the kinds of company you target; each has its own keywords, regions,
+                     maximum headcount and funding (e.g. "agencies anywhere" and
+                     "US SaaS under 50 people" are two company types in one profile)
+  titles + areas     who counts as a decision maker (Founder, CEO... and Head/VP of <area>)
+  hiring_keywords    which job ads count as a hiring signal
+  exclusions         words that rule a company out
+  signals            which signals count, how fresh they must be (days) and their points
+  sources            which free sources the engine may use
+
+Several profiles can be saved; profiles/active.txt holds the name of the one in use.
+A goal PRESET fills in sensible signals and titles for a new profile.
+"""
+import copy
+import re
+from pathlib import Path
+
+import yaml
+
+from . import clean
+from .config import ROOT
+
+PROFILES_DIR = ROOT / "profiles"
+ACTIVE_FILE = "active.txt"
+
+# Every signal the engine knows, with its default freshness window (days) and points.
+# (Labels for each kind are in db.SIGNAL_KINDS.)
+SIGNAL_DEFAULTS = {
+    "funding": {"fresh_days": 183, "points": 60},        # announced within 6 months
+    "hiring": {"fresh_days": 30, "points": 55},          # job posted within 30 days, still open
+    "new_service": {"fresh_days": 60, "points": 35},     # new service, launch or partner badge
+    "client_win": {"fresh_days": 60, "points": 35},      # case study or client win
+    "founder_posts": {"fresh_days": 60, "points": 30},   # the founder posts actively
+    "news": {"fresh_days": 60, "points": 25},            # news, interview or podcast
+}
+
+# Every free source the engine can use. "(free key)" = a free key in the .env file.
+SOURCES = {
+    "greenhouse": "Greenhouse job boards",
+    "lever": "Lever job boards",
+    "ashby": "Ashby job boards",
+    "funding_rss": "Funding news RSS (TechCrunch, tech.eu)",
+    "sec_form_d": "SEC Form D filings (US funding)",
+    "yc": "Y Combinator company list",
+    "hn_hiring": 'Hacker News "Who is hiring"',
+    "clay_partners": "Clay partner directory",
+    "hubspot_partners": "HubSpot partner directory",
+    "companies_house": "UK Companies House (free key)",
+    "tavily": "Tavily web search (free key)",
+    "company_pages": "Company About / Team / Blog / Careers pages",
+}
+FUNDING_CHOICES = ["funded", "bootstrapped", "unknown"]
+
+# Decision makers in every preset (Part B only adds people whose title matches).
+CORE_TITLES = ["Founder", "Co-founder", "CEO", "Owner", "Managing Director"]
+
+# ---- Goal presets -------------------------------------------------------------------
+# Each preset turns some signals on and suggests titles. You then add your own company
+# types, regions and keywords (or let the Define ICP page write them from plain English).
+
+
+def _signals(*on: str) -> dict:
+    """All known signals, with only the named ones switched on."""
+    return {k: {"use": k in on, **v} for k, v in SIGNAL_DEFAULTS.items()}
+
+
+PRESETS = {
+    "job_seeker": {
+        "label": "Job seeker",
+        "help": "Meet founders and hiring managers at companies that are growing or hiring for your role.",
+        "signals": _signals("funding", "hiring", "founder_posts", "news"),
+        "titles": CORE_TITLES,
+        "areas": [],              # the area you work in, e.g. Sales, Engineering
+        "hiring_keywords": [],    # the jobs you want, e.g. "revops", "data analyst"
+    },
+    "service_provider": {
+        "label": "Service provider (SEO, marketing, dev, design)",
+        "help": "Meet owners who need your service: new funding, new launches, hiring for what you do.",
+        "signals": _signals("funding", "hiring", "new_service", "client_win", "news", "founder_posts"),
+        "titles": CORE_TITLES,
+        "areas": ["Marketing", "Growth"],
+        "hiring_keywords": [],    # roles your service replaces, e.g. "seo", "web developer"
+    },
+    "writer_creator": {
+        "label": "Writer / creator",
+        "help": "Meet founders who post, speak and launch, and teams that need content.",
+        "signals": _signals("founder_posts", "news", "new_service", "funding"),
+        "titles": CORE_TITLES,
+        "areas": ["Content", "Marketing", "Brand"],
+        "hiring_keywords": ["content", "copywriter", "writer", "editor"],
+    },
+    "custom": {
+        "label": "Custom",
+        "help": "Start with every signal on and set everything yourself.",
+        "signals": _signals(*SIGNAL_DEFAULTS),
+        "titles": CORE_TITLES,
+        "areas": [],
+        "hiring_keywords": [],
+    },
+}
+
+
+def new_profile(goal: str, name: str, description: str = "") -> dict:
+    """A fresh profile from a goal preset. Add company types before using it."""
+    preset = PRESETS[goal]
+    return {
+        "name": name,
+        "goal": goal,
+        "description": description,
+        "company_types": [],
+        "titles": list(preset["titles"]),
+        "areas": list(preset["areas"]),
+        "hiring_keywords": list(preset["hiring_keywords"]),
+        "exclusions": [],
+        "signals": copy.deepcopy(preset["signals"]),
+        "sources": {k: True for k in SOURCES},
+    }
+
+
+def new_company_type(key: str, label: str, person_label: str = "") -> dict:
+    """One kind of company you target (empty regions = any country, no size limit)."""
+    return {"key": key, "label": label, "person_label": person_label or f"{label} founder",
+            "keywords": [], "regions": [], "headcount_min": None, "headcount_max": None,
+            "funding": list(FUNDING_CHOICES)}
+
+
+def with_defaults(profile: dict) -> dict:
+    """Fill anything missing (an older or hand-written file still works)."""
+    p = new_profile(profile.get("goal") if profile.get("goal") in PRESETS else "custom",
+                    profile.get("name") or "Unnamed profile")
+    p.update({k: v for k, v in profile.items() if v is not None})
+    p["company_types"] = [{**new_company_type(t.get("key", ""), t.get("label", "")), **t}
+                          for t in p.get("company_types") or []]
+    # Missing signals or sources are added switched OFF, so nothing turns on by surprise.
+    p["signals"] = {k: {"use": False, **SIGNAL_DEFAULTS[k], **(p["signals"].get(k) or {})}
+                    for k in SIGNAL_DEFAULTS}
+    chosen = profile.get("sources")
+    p["sources"] = {k: bool(chosen.get(k, False)) if chosen else True for k in SOURCES}
+    return p
+
+
+def problems(profile: dict) -> list[str]:
+    """Everything wrong with a profile, in plain words. An empty list means it is fine."""
+    out = []
+    if not str(profile.get("name") or "").strip():
+        out.append("The profile needs a name.")
+    if profile.get("goal") not in PRESETS:
+        out.append(f"Goal must be one of: {', '.join(PRESETS)}.")
+    types = profile.get("company_types") or []
+    if not types:
+        out.append("Add at least one company type (who you want to meet).")
+    keys = [t.get("key") for t in types]
+    for t in types:
+        key = t.get("key") or ""
+        if not re.fullmatch(r"[a-z0-9_]+", key):
+            out.append(f"Company type key '{key}' must be lowercase letters, numbers or _.")
+        if keys.count(key) > 1:
+            out.append(f"Company type key '{key}' is used twice.")
+        if not t.get("label"):
+            out.append(f"Company type '{key}' needs a label.")
+        for field in ("headcount_min", "headcount_max"):
+            size = t.get(field)
+            if size is not None and (not isinstance(size, int) or size < 1):
+                out.append(f"Company type '{key}': {field} must be a whole number or empty.")
+        if (t.get("headcount_min") or 0) > (t.get("headcount_max") or 10**9):
+            out.append(f"Company type '{key}': headcount_min is bigger than headcount_max.")
+        bad = [f for f in t.get("funding") or [] if f not in FUNDING_CHOICES]
+        if bad:
+            out.append(f"Company type '{key}': funding can only be {', '.join(FUNDING_CHOICES)}.")
+        if not t.get("funding"):
+            out.append(f"Company type '{key}': pick at least one funding option.")
+    if not profile.get("titles"):
+        out.append("Add at least one decision-maker title (e.g. Founder).")
+    signals = profile.get("signals") or {}
+    for kind, s in signals.items():
+        if kind not in SIGNAL_DEFAULTS:
+            out.append(f"Unknown signal '{kind}'. Known: {', '.join(SIGNAL_DEFAULTS)}.")
+            continue
+        if not isinstance(s.get("fresh_days"), int) or s["fresh_days"] < 1:
+            out.append(f"Signal '{kind}': fresh_days must be a whole number of days.")
+        if not isinstance(s.get("points"), int) or not 0 <= s["points"] <= 60:
+            out.append(f"Signal '{kind}': points must be between 0 and 60.")
+    if not any(s.get("use") for s in signals.values()):
+        out.append("Switch on at least one signal.")
+    for key in profile.get("sources") or {}:
+        if key not in SOURCES:
+            out.append(f"Unknown source '{key}'. Known: {', '.join(SOURCES)}.")
+    return out
+
+
+# ---- Files: save, load, list, choose the active one ---------------------------------
+
+def file_name(name: str) -> str:
+    """'GTM agencies & US SaaS' -> 'gtm-agencies-us-saas.yaml'"""
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    return f"{slug or 'profile'}.yaml"
+
+
+def list_profiles(folder: Path = PROFILES_DIR) -> list[dict]:
+    """Every saved profile, sorted by name."""
+    return sorted((load(f.name, folder) for f in folder.glob("*.yaml")), key=lambda p: p["name"].lower())
+
+
+def load(file: str, folder: Path = PROFILES_DIR) -> dict:
+    with open(folder / file, encoding="utf-8") as f:
+        p = with_defaults(yaml.safe_load(f) or {})
+    p["file"] = file
+    return p
+
+
+def save(profile: dict, folder: Path = PROFILES_DIR) -> str:
+    """Save a profile (refused if it has problems). Returns its file name."""
+    issues = problems(profile)
+    if issues:
+        raise ValueError("Cannot save this profile:\n- " + "\n- ".join(issues))
+    folder.mkdir(exist_ok=True)
+    file = profile.get("file") or file_name(profile["name"])
+    data = {k: v for k, v in profile.items() if k != "file"}
+    with open(folder / file, "w", encoding="utf-8") as f:
+        f.write("# My GTM ICP profile. Edit on the Define ICP page or by hand (see HOW_IT_WORKS.md).\n")
+        yaml.safe_dump(data, f, sort_keys=False, allow_unicode=True, width=100)
+    return file
+
+
+def active_file(folder: Path = PROFILES_DIR) -> str | None:
+    """The file name of the active profile (the first saved one if none is chosen)."""
+    chosen = folder / ACTIVE_FILE
+    if chosen.exists():
+        name = chosen.read_text(encoding="utf-8").strip()
+        if (folder / name).exists():
+            return name
+    files = sorted(f.name for f in folder.glob("*.yaml"))
+    return files[0] if files else None
+
+
+def set_active(file: str, folder: Path = PROFILES_DIR) -> None:
+    if not (folder / file).exists():
+        raise FileNotFoundError(f"No profile called {file} in {folder}")
+    (folder / ACTIVE_FILE).write_text(file + "\n", encoding="utf-8")
+
+
+def active(folder: Path = PROFILES_DIR) -> dict:
+    """The profile in use. Without any saved profile, an empty Custom one (so pages still open)."""
+    file = active_file(folder)
+    return load(file, folder) if file else new_profile("custom", "No profile yet")
+
+
+# ---- Small helpers the pages and the engine use -------------------------------------
+
+def company_type(profile: dict, key: str | None) -> dict | None:
+    return next((t for t in profile["company_types"] if t["key"] == key), None)
+
+
+def type_label(profile: dict, key: str | None, person: bool = False) -> str:
+    """'agency' -> 'Agency' (or 'Agency owner' for a person). Unknown keys are shown as they are."""
+    t = company_type(profile, key)
+    if t:
+        return t["person_label"] if person else t["label"]
+    return (key or "").replace("_", " ").capitalize()
+
+
+def guess_company_type(profile: dict, text: str | None) -> str:
+    """Our own guess from a description (stored as low confidence): the first company type
+    whose keywords appear in the text, else the LAST type (list the most general one last)."""
+    words = (text or "").lower()
+    types = profile["company_types"]
+    for t in types:
+        if any(k.lower() in words for k in t["keywords"]):
+            return t["key"]
+    return types[-1]["key"] if types else ""
+
+
+def region_terms(profile: dict) -> list[str] | None:
+    """Words for every target region (e.g. for filtering funding news).
+    None means "any country", because at least one company type has no region limit."""
+    terms = []
+    for t in profile["company_types"]:
+        if not t["regions"]:
+            return None
+        for region in t["regions"]:
+            terms += [a for a in clean.country_aliases(region) if a not in terms]
+    return terms
+
+
+def signals_on(profile: dict) -> dict:
+    """Only the signals this profile counts: kind -> {fresh_days, points}."""
+    return {k: s for k, s in profile["signals"].items() if s["use"]}
+
+
+def source_on(profile: dict, key: str) -> bool:
+    return bool(profile["sources"].get(key))

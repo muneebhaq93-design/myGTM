@@ -5,7 +5,7 @@ from html import escape
 import streamlit as st
 
 from . import db, queries
-from .ui import confidence_badge, type_badge
+from .ui import confidence_badge, text, type_badge
 
 
 def website_link(website: str | None) -> str:
@@ -26,7 +26,7 @@ def company_facts(company: dict) -> None:
              ("Funding", escape(company["last_funding"] or company["funding_status"] or "")),
              ("Tech stack", escape(company["tech_stack"] or "")),
              ("Website", website_link(company["website"]))]
-    unknown = "<span style='color:#94A3B8'>unknown</span>"
+    unknown = text("unknown", "faint")
     # One compact block, one fact per line.
     st.markdown("<br>".join(f"<b>{label}:</b> {value or unknown}" for label, value in facts),
                 unsafe_allow_html=True)
@@ -49,7 +49,7 @@ def sources(conn, company_id: int, person_id: int | None = None) -> None:
     lines = []
     for f in facts:
         src = f' <a href="{escape(f["source_url"])}" target="_blank">🔗</a>' if f["source_url"] else ""
-        lines.append(f"<div style='margin:0.3rem 0'>{confidence_badge(f['confidence'])} &nbsp;"
+        lines.append(f"<div class='gtm-line'>{confidence_badge(f['confidence'])} &nbsp;"
                      f"<b>{escape(f['field'].replace('_', ' '))}:</b> {escape(f['value'])}{src}</div>")
     st.markdown("".join(lines), unsafe_allow_html=True)
 
@@ -62,7 +62,7 @@ def signals(conn, company_id: int) -> None:
         return
     for s in sigs:
         link = f' <a href="{escape(s["url"])}" target="_blank">🔗</a>' if s["url"] else ""
-        note = (f"<br><span style='color:#B91C1C;font-size:0.85rem'>{escape(s['date_check'] or '')}</span>"
+        note = ("<br>" + text(escape(s["date_check"] or ""), "warn")
                 if s["confidence"] == "low" else "")
         when = f" · {s['signal_date']}" if s["signal_date"] else ""
         st.markdown(f"{confidence_badge(s['confidence'])} &nbsp;<b>{db.SIGNAL_KINDS.get(s['kind'], s['kind'])}</b>"

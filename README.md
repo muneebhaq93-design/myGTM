@@ -1,10 +1,13 @@
 # My GTM
 
-A free, Clay-style table for growing your LinkedIn network with the right people.
-Discovery is company-first; outreach is person-first.
+A free, Clay-style table for going to market as one person: growing your LinkedIn network
+with your ICP. It works for job seekers, freelancers, service providers, writers and
+developers. Discovery is company-first; outreach is person-first.
 
-1. **Find companies**: GTM / outbound / Clay / B2B marketing agencies (any country) and
-   US SaaS companies under 50 people (funded or bootstrapped).
+1. **Describe your ICP** in a profile (`profiles/*.yaml`): which companies, regions, sizes,
+   decision-maker titles and signals count. Several profiles can be saved, one is active.
+   The shipped example is a job seeker's: GTM / outbound / Clay / B2B marketing agencies
+   (any country) and US SaaS companies under 50 people.
 2. **Enrich** them from free public sources. Every fact keeps its source link and a
    confidence label (high / medium / low, set by simple rules, not AI).
 3. **Find people** (founders, CEOs, owners) and **signals** (funding, hiring, news...).
@@ -33,6 +36,10 @@ python -m gtm list                   # companies
 python -m gtm people                 # people, newest first (shows each person's id)
 python -m gtm delete-person 12       # delete a person and everything about them
 python -m gtm export-csv             # people, for Google Sheets
+python -m gtm profiles               # saved ICP profiles (* = active)
+python -m gtm show-profile           # what the active profile says, and any problems
+python -m gtm use-profile my-file.yaml
+python -m gtm new-profile "SEO for dentists" --goal service_provider
 python -m pytest -q                  # run tests
 ```
 

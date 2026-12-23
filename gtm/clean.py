@@ -48,6 +48,32 @@ def normalize_headcount(text: str | None) -> tuple[str, bool]:
 
 # ---- Country --------------------------------------------------------------------
 
+# Different ways of writing the same country (used to match a profile's regions).
+COUNTRY_ALIASES = [
+    ["US", "USA", "United States", "U.S."],
+    ["UK", "United Kingdom", "Britain", "England", "Scotland", "Wales"],
+    ["UAE", "United Arab Emirates"],
+    ["Netherlands", "The Netherlands", "Holland"],
+    ["Ireland", "Republic of Ireland"],
+]
+# Region names that stand for several countries.
+REGION_GROUPS = {
+    "Nordics": ["Sweden", "Norway", "Denmark", "Finland", "Iceland"],
+}
+
+
+def country_aliases(country: str) -> list[str]:
+    """'USA' -> ['US', 'USA', 'United States', 'U.S.']; 'Nordics' -> its countries;
+    an unknown country -> just itself."""
+    for group, countries in REGION_GROUPS.items():
+        if country.strip().lower() == group.lower():
+            return countries
+    for names in COUNTRY_ALIASES:
+        if country.strip().lower() in (n.lower() for n in names):
+            return names
+    return [country.strip()]
+
+
 def country_from_hq(hq: str | None) -> str:
     """'Manchester, UK' -> 'UK'; 'Dubai, UAE (free zone)' -> 'UAE'."""
     last = (hq or "").split(",")[-1]

@@ -4,11 +4,12 @@ A plain-language guide. It grows as each page is built.
 
 ## The idea in one paragraph
 
-My GTM is a free table that helps you grow your LinkedIn network with the right people:
-owners of GTM, outbound, Clay and B2B marketing agencies (any country), and founders of
-small US SaaS companies. It finds companies first, then the people behind them. Every day
-up to 20 new people join your Today list, best first. There is no approval step. You send connection requests yourself, by hand, on
-LinkedIn. The tool never visits LinkedIn; it only finds, reminds and suggests.
+My GTM is a free table for going to market as one person, by growing your LinkedIn network
+with your ICP (the people you most want to meet). A job seeker, a freelancer or a writer each
+describe their own ICP in a profile (see "Your ICP profile" below); the example that comes
+with it targets agency owners and small US SaaS founders. It finds companies first, then the
+people behind them. Up to 20 new people at a time join your Today list, best first. There is
+no approval step. You send connection requests yourself, by hand, on LinkedIn. The tool never visits LinkedIn; it only finds, reminds and suggests.
 
 ## Starting it
 
@@ -47,7 +48,7 @@ The page you will use every day.
 
 Each person is a card with:
 
-- their name, type (purple = agency owner, blue = SaaS founder), company and role
+- their name, type (from your ICP profile, e.g. purple = agency owner, blue = SaaS founder), company and role
 - the **why now** line with its 🔗 source
 - a red **⚠ Low confidence** line if one of the company's signals looks doubtful, with the reason
   (for example "date mismatch" or "source not reachable")
@@ -96,7 +97,7 @@ Everyone on your list, newest first, with the person's name in the first column.
 
 Every company found. Discovery starts with companies; outreach happens with their people.
 
-- **Filters**: search (name, what they do or tech stack), type (agency or SaaS), country and
+- **Filters**: search (name, what they do or tech stack), type (the company types in your ICP profile), country and
   funding (funded, bootstrapped, unknown).
 - **The table**: type, country, headcount, funding, score, how many people (not counting Not a
   fit), how many signals, tech stack and the top signal. The score fills in once the engine
@@ -107,6 +108,50 @@ Every company found. Discovery starts with companies; outreach happens with thei
   - **Signals**: each with its date, confidence and, if low, the reason in red
   - **People**: everyone at the company with their type and status. **Open** takes you to that
     person on the People page.
+
+## Your ICP profile (who you want to meet)
+
+My GTM works for anyone going to market as one person: a job seeker, a freelancer, an agency,
+a writer, a developer. Who you want to meet is not built into the program. It lives in an
+**ICP profile**, a small text file in the `profiles` folder. You can keep several and choose
+one to use (the **active** one). Every list, badge and filter, and later the search and the
+score, follows the active profile.
+
+A profile says:
+
+- **Goal**: Job seeker, Service provider (SEO, marketing, dev, design), Writer/creator or
+  Custom. The goal is a starting point. It switches on the signals that usually matter for it
+  and suggests decision-maker titles.
+- **Company types**: the kinds of company you target, each with its own rules: keywords that
+  describe it, which countries (empty = anywhere; "Nordics" counts as its five countries), the smallest and biggest
+  team size, and which funding
+  counts (funded, bootstrapped, unknown). The first type gets a purple badge, the second blue,
+  and so on.
+- **Decision makers**: titles like Founder, CEO, Owner, Managing Director, plus "Head of" or
+  "VP of" the areas you list. Only these people get added.
+- **Hiring keywords**: job ads with these words count as a hiring signal.
+- **Exclusions**: words that rule a company out.
+- **Signals**: which reasons to reach out count, how recent they must be, and how many points
+  they are worth. A brand-new signal scores more than an old one.
+- **Sources**: which free sources the search may use.
+
+The example that comes with My GTM is a job seeker's: owners of GTM, outbound, Clay and B2B
+marketing agencies with 5-30 people in the US, UK, Ireland, the Netherlands, the Nordics
+(Sweden, Norway, Denmark, Finland, Iceland), Canada or the UAE, and founders of US SaaS companies under 50 people (funded or
+bootstrapped). Its freshness rules: hiring within 30 days, funding within 6 months, everything
+else within 60 days.
+
+For now you manage profiles from the terminal (a **Define ICP** page comes later):
+
+```powershell
+python -m gtm profiles                  # your profiles; * marks the active one
+python -m gtm show-profile              # what the active profile says, and any problems
+python -m gtm new-profile "SEO for dentists" --goal service_provider
+python -m gtm use-profile seo-for-dentists.yaml
+```
+
+You can also open a profile file in any text editor. `show-profile` tells you in plain words
+if something is wrong (for example "Add at least one company type").
 
 ## Your data and privacy
 
