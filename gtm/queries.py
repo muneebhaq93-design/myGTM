@@ -64,3 +64,21 @@ def low_signals_by_company(conn) -> dict[int, list[dict]]:
     for r in conn.execute("SELECT * FROM signals WHERE confidence = 'low' ORDER BY id"):
         groups.setdefault(r["company_id"], []).append(dict(r))
     return groups
+
+
+def all_people(conn) -> list[dict]:
+    """Everyone, newest first (People page). Filtering happens on the page."""
+    return _rows(conn, "1 = 1", order="COALESCE(p.date_added, '') DESC, p.id DESC")
+
+
+def history(conn, person_id: int) -> list[dict]:
+    """A person's history, newest first."""
+    return [dict(r) for r in conn.execute(
+        "SELECT * FROM history WHERE person_id = ? ORDER BY happened_on DESC, id DESC", (person_id,))]
+
+
+def company_signals(conn, company_id: int) -> list[dict]:
+    """A company's signals, newest first."""
+    return [dict(r) for r in conn.execute(
+        "SELECT * FROM signals WHERE company_id = ? ORDER BY COALESCE(signal_date, '') DESC, id DESC",
+        (company_id,))]

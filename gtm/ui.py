@@ -67,7 +67,7 @@ html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp text
 }}
 
 /* ---------- Spacing and headings ---------- */
-.block-container {{ padding-top: 2rem; padding-bottom: 4rem; max-width: 1280px; }}
+.block-container {{ padding-top: 2rem; padding-bottom: 4rem; max-width: 1500px; }}
 .stApp h2 {{ font-size: 1.6rem; font-weight: 700; margin-top: 1.8rem; color: {TEXT}; }}
 .stApp h3 {{ font-size: 1.25rem; font-weight: 600; color: {TEXT}; }}
 [data-testid="stVerticalBlock"] {{ gap: 1.1rem; }}

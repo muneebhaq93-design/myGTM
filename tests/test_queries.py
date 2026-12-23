@@ -88,3 +88,21 @@ def test_follow_up_can_be_cleared_and_sent_toggle_leaves_it_alone(tmp_path):
     # Clearing the date takes them off "Follow-ups due".
     db.set_follow_up(conn, pid, None)
     assert follow_up() is None and "Old Not Sent" not in due()
+
+
+def test_all_people_newest_first_and_history(tmp_path):
+    conn, ids = setup(tmp_path)
+    everyone = queries.all_people(conn)
+    assert len(everyone) == 7 and everyone[0]["date_added"] == TODAY   # skipped included, newest first
+    assert everyone[-1]["name"] == "Found Waiting"                     # no date yet: last
+    db.set_status(conn, ids["new"], "Engaging")
+    db.update_person(conn, ids["new"], notes="Likes Clay")
+    assert [h["action"] for h in queries.history(conn, ids["new"])] == ["Status set to Engaging"]
+
+
+def test_company_signals_newest_first(tmp_path):
+    conn, ids = setup(tmp_path)
+    cid = conn.execute("SELECT id FROM companies").fetchone()[0]
+    db.add_signal(conn, cid, "news", "Old news", url="a", signal_date="2026-10-01")
+    db.add_signal(conn, cid, "funding", "$2M seed", url="b", signal_date="2026-12-01")
+    assert [s["title"] for s in queries.company_signals(conn, cid)] == ["$2M seed", "Old news"]

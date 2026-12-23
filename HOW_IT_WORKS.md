@@ -69,9 +69,32 @@ Everything saves the moment you change it. There is no Save button. Anyone you c
 stays on the page until tomorrow, so nothing disappears while you are working and you can
 always undo.
 
+## People
+
+Everyone on your list, newest first, with the person's name in the first column.
+
+- **On my list / Not a fit**: switch between your list and the people you marked Not a fit.
+  In the Not a fit view the "Reason" column shows why you skipped them.
+- **Filters**: search (name, company or why now), date added, request sent (yes/no), type,
+  status and country.
+- **Click any cell of a row** to open that person on the right:
+  - LinkedIn button, the Sent switch and the status (same as on Today)
+  - **Company**: type, country, headcount, founded, funding, tech stack, website, what they
+    do, your research notes, and **Sources**: every fact with its confidence label and 🔗 link
+  - **Signals**: each with its date, confidence and, if low, the reason in red
+  - **LinkedIn**: paste their real profile URL (then the LinkedIn buttons open it instead of a
+    Google search) and paste their posts or About text (the ice breakers will use it). These
+    save when you click outside the box. My GTM never opens LinkedIn itself.
+  - **Notes** and their **history** (every change, with its date)
+  - **Ice breakers** (Step 5)
+- **Restore to my list**: shown for a Not a fit person. They go back to "To connect".
+- **Delete this person**: removes them and everything about them (notes, history, facts).
+  It asks you to confirm and cannot be undone. To just hide someone, use Not a fit.
+
 ## Your data and privacy
 
 Everything is stored in one file on your computer, `data/pipeline.db`. It is never put on
 GitHub. We keep only what outreach needs (name, role, company, a LinkedIn link, public
 signals with their sources, your notes) and never collect emails or phone numbers. To delete
-someone completely: `python -m gtm delete-person <id>` (a button is coming on the People page).
+someone completely, use **Delete this person** on the People page (or
+`python -m gtm delete-person <id>`).
