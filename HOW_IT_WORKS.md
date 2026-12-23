@@ -83,13 +83,30 @@ Everyone on your list, newest first, with the person's name in the first column.
     do, your research notes, and **Sources**: every fact with its confidence label and 🔗 link
   - **Signals**: each with its date, confidence and, if low, the reason in red
   - **LinkedIn**: paste their real profile URL (then the LinkedIn buttons open it instead of a
-    Google search) and paste their posts or About text (the ice breakers will use it). These
+    Google search) and, if you like, paste their posts or About text. This is optional: the
+    ice breakers find public information by themselves and use your paste as extra context. These
     save when you click outside the box. My GTM never opens LinkedIn itself.
   - **Notes** and their **history** (every change, with its date)
   - **Ice breakers** (Step 5)
 - **Restore to my list**: shown for a Not a fit person. They go back to "To connect".
 - **Delete this person**: removes them and everything about them (notes, history, facts).
   It asks you to confirm and cannot be undone. To just hide someone, use Not a fit.
+
+## Companies
+
+Every company found. Discovery starts with companies; outreach happens with their people.
+
+- **Filters**: search (name, what they do or tech stack), type (agency or SaaS), country and
+  funding (funded, bootstrapped, unknown).
+- **The table**: type, country, headcount, funding, score, how many people (not counting Not a
+  fit), how many signals, tech stack and the top signal. The score fills in once the engine
+  is built (Step 4).
+- **Click any cell of a row** to open the company on the right:
+  - **Company**: the facts, what they do, your research notes and **Sources** (every fact with
+    its confidence label and 🔗 link). It looks the same as on the People page.
+  - **Signals**: each with its date, confidence and, if low, the reason in red
+  - **People**: everyone at the company with their type and status. **Open** takes you to that
+    person on the People page.
 
 ## Your data and privacy
 

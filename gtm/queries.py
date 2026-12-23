@@ -82,3 +82,23 @@ def company_signals(conn, company_id: int) -> list[dict]:
     return [dict(r) for r in conn.execute(
         "SELECT * FROM signals WHERE company_id = ? ORDER BY COALESCE(signal_date, '') DESC, id DESC",
         (company_id,))]
+
+
+def all_companies(conn) -> list[dict]:
+    """Every company with how many people and signals it has, and its top signal as one line.
+    Best score first, then newest found."""
+    from .db import top_signal, why_now_text   # small helpers that live in db.py
+    companies = [dict(r) for r in conn.execute(
+        "SELECT c.*, "
+        "(SELECT COUNT(*) FROM people p WHERE p.company_id = c.id AND p.status != 'Skip') AS people_count, "
+        "(SELECT COUNT(*) FROM signals s WHERE s.company_id = c.id) AS signal_count "
+        "FROM companies c ORDER BY COALESCE(c.score, -1) DESC, COALESCE(c.date_found, '') DESC, c.name")]
+    for c in companies:
+        sigs = conn.execute("SELECT * FROM signals WHERE company_id = ?", (c["id"],)).fetchall()
+        c["top_signal"] = why_now_text(top_signal(sigs))
+    return companies
+
+
+def company_people(conn, company_id: int) -> list[dict]:
+    """The people at one company (skipped ones last)."""
+    return _rows(conn, "p.company_id = ?", (company_id,), order="p.status = 'Skip', p.id")

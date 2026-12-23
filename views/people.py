@@ -8,9 +8,9 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
-from gtm import db, queries
-from gtm.ui import (TYPE_BADGES, apply_theme, card, confidence_badge, icebreaker_button,
-                    page_header, status_badge, type_badge)
+from gtm import db, panels, queries
+from gtm.ui import (TYPE_BADGES, apply_theme, card, icebreaker_button, page_header,
+                    status_badge, type_badge)
 
 apply_theme()
 conn = db.connect()
@@ -62,7 +62,10 @@ def delete(pid: int, name: str) -> None:
 
 # ---- Which list, and the filters ---------------------------------------------------------
 # Fixed option names (a count inside the name would change and confuse the control).
-view = st.segmented_control("Show", ["On my list", "Not a fit"], default="On my list", key="people_view",
+# The starting value is set here, not with default=..., because other code (Restore, and
+# "Open" on the Companies page) also sets it, and Streamlit warns if both are used.
+st.session_state.setdefault("people_view", "On my list")
+view = st.segmented_control("Show", ["On my list", "Not a fit"], key="people_view",
                             label_visibility="collapsed",
                             help=f"{len(active)} on your list, {len(skipped)} marked Not a fit")
 not_fit_view = view == "Not a fit"
@@ -172,43 +175,13 @@ with right:
         tab_co, tab_sig, tab_li, tab_notes, tab_ib = st.tabs(
             ["Company", "Signals", "LinkedIn", "Notes", "Ice breakers"])
 
-        # --- Company: the facts, then every enriched fact with its source and confidence
+        # --- Company and Signals: drawn by gtm/panels.py (the Companies page uses the same code)
         with tab_co:
-            site = (company["website"] or "").strip()
-            site_md = f"[{site}](https://{site.removeprefix('https://')})" if site and " " not in site else site
-            facts = [("Type", type_badge(company["company_type"])), ("Country", company["country"]),
-                     ("Headcount", company["headcount"]), ("Founded", company["founded_year"]),
-                     ("Funding", company["last_funding"] or company["funding_status"]),
-                     ("Tech stack", company["tech_stack"]), ("Website", site_md)]
-            # One compact block, one fact per line.
-            st.markdown("<br>".join(f"<b>{label}:</b> {value or '<span style=color:#94A3B8>unknown</span>'}"
-                                    for label, value in facts), unsafe_allow_html=True)
-            if company["what_they_do"]:
-                st.write(company["what_they_do"])
-            if company["research_notes"]:
-                with st.expander("Your research notes"):
-                    st.write(company["research_notes"])
+            panels.company_facts(company)
             st.markdown("#### Sources")
-            all_facts = db.facts_for(conn, company["id"]) + db.facts_for(conn, company["id"], pid)
-            lines = []
-            for f in all_facts:
-                src = f' <a href="{escape(f["source_url"])}" target="_blank">🔗</a>' if f["source_url"] else ""
-                lines.append(f"<div style='margin:0.3rem 0'>{confidence_badge(f['confidence'])} &nbsp;"
-                             f"<b>{escape(f['field'].replace('_', ' '))}:</b> {escape(f['value'])}{src}</div>")
-            if lines:
-                st.markdown("".join(lines), unsafe_allow_html=True)
-            if not all_facts:
-                st.caption("No enriched facts yet.")
-
-        # --- Signals, with their confidence and the reason when it is low
+            panels.sources(conn, company["id"], pid)
         with tab_sig:
-            for s in queries.company_signals(conn, company["id"]):
-                link = f' <a href="{escape(s["url"])}" target="_blank">🔗</a>' if s["url"] else ""
-                note = (f"<br><span style='color:#B91C1C;font-size:0.85rem'>{escape(s['date_check'] or '')}</span>"
-                        if s["confidence"] == "low" else "")
-                when = f" · {s['signal_date']}" if s["signal_date"] else ""
-                st.markdown(f"{confidence_badge(s['confidence'])} &nbsp;**{db.SIGNAL_KINDS.get(s['kind'], s['kind'])}**"
-                            f"{when}<br>{escape(s['title'])}{link}{note}", unsafe_allow_html=True)
+            panels.signals(conn, company["id"])
 
         # --- LinkedIn: things YOU paste. We never fetch LinkedIn.
         with tab_li:
@@ -217,8 +190,8 @@ with right:
                           placeholder="https://www.linkedin.com/in/...",
                           on_change=save_field, args=(pid, "linkedin_url", f"p_url_{pid}"))
             st.text_area("Their posts or About text", value=p["pasted_linkedin_text"] or "", height=180,
-                         key=f"p_text_{pid}", placeholder="Paste a few recent posts or their About section. "
-                         "The ice breakers use this.",
+                         key=f"p_text_{pid}", placeholder="Optional. Ice breakers find public info by themselves; "
+                         "anything you paste here is extra context.",
                          on_change=save_field, args=(pid, "pasted_linkedin_text", f"p_text_{pid}"))
 
         # --- Notes and history

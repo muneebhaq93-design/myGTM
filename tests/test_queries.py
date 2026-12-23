@@ -106,3 +106,17 @@ def test_company_signals_newest_first(tmp_path):
     db.add_signal(conn, cid, "news", "Old news", url="a", signal_date="2026-10-01")
     db.add_signal(conn, cid, "funding", "$2M seed", url="b", signal_date="2026-12-01")
     assert [s["title"] for s in queries.company_signals(conn, cid)] == ["$2M seed", "Old news"]
+
+
+def test_all_companies_counts_and_top_signal(tmp_path):
+    conn, ids = setup(tmp_path)
+    cid = conn.execute("SELECT id FROM companies").fetchone()[0]
+    db.add_signal(conn, cid, "hiring", "Hiring Head of Growth", url="j")
+    db.add_signal(conn, cid, "funding", "$3M seed", url="f")
+    db.mark_not_fit(conn, ids["new"])
+    c = queries.all_companies(conn)[0]
+    assert c["name"] == "Acme Agency" and c["signal_count"] == 2
+    assert c["people_count"] == 5                     # 7 people minus 2 skipped
+    assert c["top_signal"] == "Raised $3M seed"       # funding beats hiring
+    names_here = [p["name"] for p in queries.company_people(conn, cid)]
+    assert set(names_here[-2:]) == {"New Today", "Skipped Due"}   # skipped people come last

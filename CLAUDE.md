@@ -11,8 +11,12 @@ code-set confidence label.
 - **Never scrape or fetch linkedin.com**, not even the owner's profile. No LinkedIn APIs,
   cookies, browser automation, or third-party LinkedIn scrapers. LinkedIn URLs are only
   stored when the owner pastes them; otherwise show a Google search link (gtm/linkedin.py).
+  Reading the *snippet text a search engine returns* (e.g. Tavily results that point to
+  LinkedIn) is allowed; the linkedin.com page itself is never opened or fetched.
 - **Free only.** No paid APIs or SaaS. Free public sources: Greenhouse/Lever/Ashby public job
-  board JSON, RSS feeds, company websites, press releases. Do not add API keys.
+  board JSON, RSS feeds, company websites, press releases. Free-tier API keys are allowed only
+  where a step names them (Tavily, UK Companies House): kept in a `.env` file that git ignores,
+  never committed, and if a key is missing that source is skipped with a clear message.
 - All LinkedIn actions (follow, comment, connect, message) are done by the owner by hand.
   The tool only researches, suggests, and reminds.
 
@@ -22,6 +26,7 @@ code-set confidence label.
 - `gtm/clean.py` plain-code rules (headcount ranges, country, signal date check)
 - `gtm/sources/ats.py` job board fetchers; `gtm/sources/funding.py` funding RSS parser; `gtm/sources/pages.py` source publish dates
 - `gtm/queries.py` the lists and numbers pages show (tested without Streamlit)
+- `gtm/panels.py` detail-panel pieces shared by People and Companies (facts, sources, signals)
 - `gtm/cli.py` commands (`python -m gtm --help`)
 - `app.py` Streamlit entry point (sidebar menu); `views/` one file per page; `gtm/ui.py` shared look
 - `HOW_IT_WORKS.md` plain-language guide, updated with every page
@@ -46,6 +51,21 @@ code-set confidence label.
   Wrong region, Not GTM, Inactive, Other). The engine must **never suggest a skipped person
   again**: `add_person` refuses duplicates, and the daily run must never put a Skip person on
   Today. Skipped people stay in the database; the People page can restore them.
+
+## Ice breaker rules (Step 5 must follow these)
+- Runs **only** when the owner presses ▶ on one person (never automatically, never in bulk),
+  through `claude -p` with the `/icebreaker` command on the owner's PC and subscription. If the
+  usage limit is reached, say "try again later" instead of failing.
+- **Gathers public data automatically**; the owner does not have to paste anything:
+  - Tavily web search for recent news, interviews and podcasts about the person and company
+  - LinkedIn **search-result snippets only** (the text a search returns); never open a
+    linkedin.com page
+  - the company's About, Team and Blog pages
+  - the person's personal site, Substack and public X profile
+  - the signals and enrichment already saved in the database
+- The pasted LinkedIn text and notes are **optional extra context**, never required.
+- Writes 3-5 natural ice breakers. **Each one cites its source** (a link or "saved signal").
+  Ice breakers only: no connection notes or messages.
 
 ## Commands
 - Install: `python -m pip install -r requirements.txt`
