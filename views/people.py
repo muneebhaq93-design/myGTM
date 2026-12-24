@@ -15,10 +15,14 @@ apply_theme()
 conn = db.connect()
 profile = profiles.active()   # the person types (labels) come from your ICP profile
 everyone = queries.all_people(conn)
-active = [p for p in everyone if p["status"] != "Skip"]
+# People the engine found but who have not joined Today yet (empty date_added) are not on
+# your list; "Find new people" on Today brings them in, best first.
+waiting = [p for p in everyone if p["status"] != "Skip" and not p["date_added"]]
+active = [p for p in everyone if p["status"] != "Skip" and p["date_added"]]
 skipped = [p for p in everyone if p["status"] == "Skip"]
 
-page_header("People", f"{len(active)} on your list · newest first. Click a person to see everything about them.")
+page_header("People", f"{len(active)} on your list · newest first. Click a person to see everything about them."
+            + (f" {len(waiting)} more found and waiting for a place on Today." if waiting else ""))
 
 # ---- Callbacks (each opens its own connection; see the Today page for why) ----------------
 

@@ -6,10 +6,12 @@ different people, so nothing about the owner's own ICP lives in the code. Everyt
 engine and the score use comes from the ACTIVE profile:
 
   goal               job_seeker | service_provider | writer_creator | custom
-  company_types      the kinds of company you target; each has its own keywords, regions,
-                     maximum headcount and funding (e.g. "agencies anywhere" and
-                     "US SaaS under 50 people" are two company types in one profile)
-  titles + areas     who counts as a decision maker (Founder, CEO... and Head/VP of <area>)
+  company_types      the kinds of company you target, each with the standard company filters:
+                     keywords (type/industry), regions, headcount min/max, include unknown size,
+                     funding stages, raised in the last X months, hiring now, founded year,
+                     tech stack (e.g. "agencies of 5-30 people" and "US SaaS under 50 people"
+                     are two company types in one profile)
+  seniority+functions who counts as a decision maker (Founder, CEO... and Head/VP of a function)
   hiring_keywords    which job ads count as a hiring signal
   exclusions         words that rule a company out
   signals            which signals count, how fresh they must be (days) and their points
@@ -56,14 +58,61 @@ SOURCES = {
     "tavily": "Tavily web search (free key)",
     "company_pages": "Company About / Team / Blog / Careers pages",
 }
-FUNDING_CHOICES = ["funded", "bootstrapped", "unknown"]
+# ---- The standard filter fields (the same for every profile and every goal) ----------
+# Like a Sales Navigator search: company filters per company type, person filters for
+# the whole profile. The Define ICP page shows exactly these fields.
 
-# Decision makers in every preset (Part B only adds people whose title matches).
-CORE_TITLES = ["Founder", "Co-founder", "CEO", "Owner", "Managing Director"]
+# Funding stages. "funded_other" = funded, but the round is not known.
+FUNDING_STAGES = {
+    "bootstrapped": "Bootstrapped",
+    "pre_seed": "Pre-seed",
+    "seed": "Seed",
+    "series_a": "Series A",
+    "series_b": "Series B",
+    "series_c_plus": "Series C or later",
+    "funded_other": "Funded, round unknown",
+    "unknown": "Funding unknown",
+}
+# Headcount ranges for quick picking (a profile stores a min and max number).
+HEADCOUNT_RANGES = ["1-10", "11-50", "51-200", "201-500", "501-1000", "1001+"]
+
+# Seniority: label and the words in a job title that mean it. Checked top to bottom, so
+# "Managing Director" is an owner, not a director.
+SENIORITY = {
+    "owner": ("Owner / Partner / MD", ["owner", "managing director", "managing partner", "partner",
+                                       "proprietor", "company director"]),
+    "founder": ("Founder / Co-founder", ["founder", "co-founder", "cofounder"]),
+    "c_level": ("CEO / C-level", ["ceo", "chief", "president", "coo", "cro", "cmo", "cto", "cfo",
+                                  "executive officer"]),
+    "vp": ("VP", ["vp", "vice president"]),
+    "head": ("Head of", ["head of", "head"]),
+    "director": ("Director", ["director"]),
+    "manager": ("Manager / Lead", ["manager", "lead"]),
+}
+# These levels decide on their own; VP, Head, Director and Manager must ALSO be in one
+# of the profile's functions (e.g. "Head of Sales" only if Sales is a function you chose).
+TOP_LEVELS = ["owner", "founder", "c_level"]
+
+# Function: label and the title words that mean it.
+FUNCTIONS = {
+    "sales": ("Sales", ["sales", "business development", "account executive", "commercial"]),
+    "marketing": ("Marketing", ["marketing", "demand gen", "brand", "communications"]),
+    "growth": ("Growth", ["growth"]),
+    "revops": ("RevOps / GTM", ["revops", "revenue operations", "rev ops", "sales operations",
+                                "gtm", "go-to-market", "revenue"]),
+    "engineering": ("Engineering / IT", ["engineering", "technology", "developer", "it ", "cto"]),
+    "product": ("Product", ["product"]),
+    "design": ("Design", ["design", "creative", "ux"]),
+    "content": ("Content", ["content", "editorial", "editor", "copy"]),
+    "operations": ("Operations", ["operations", "coo"]),
+    "people": ("People / HR / Talent", ["people", "talent", "recruit", "hr ", "human resources"]),
+    "finance": ("Finance", ["finance", "cfo", "accounting"]),
+    "customer": ("Customer success", ["customer success", "customer experience", "support"]),
+}
 
 # ---- Goal presets -------------------------------------------------------------------
-# Each preset turns some signals on and suggests titles. You then add your own company
-# types, regions and keywords (or let the Define ICP page write them from plain English).
+# Each preset turns some signals on and picks the usual seniority and functions. You then
+# add your company types (or let the Define ICP page fill them from plain English).
 
 
 def _signals(*on: str) -> dict:
@@ -76,32 +125,32 @@ PRESETS = {
         "label": "Job seeker",
         "help": "Meet founders and hiring managers at companies that are growing or hiring for your role.",
         "signals": _signals("funding", "hiring", "founder_posts", "news"),
-        "titles": CORE_TITLES,
-        "areas": [],              # the area you work in, e.g. Sales, Engineering
+        "seniority": ["owner", "founder", "c_level", "vp", "head"],
+        "functions": [],          # the area you work in, e.g. sales, engineering
         "hiring_keywords": [],    # the jobs you want, e.g. "revops", "data analyst"
     },
     "service_provider": {
         "label": "Service provider (SEO, marketing, dev, design)",
         "help": "Meet owners who need your service: new funding, new launches, hiring for what you do.",
         "signals": _signals("funding", "hiring", "new_service", "client_win", "news", "founder_posts"),
-        "titles": CORE_TITLES,
-        "areas": ["Marketing", "Growth"],
+        "seniority": ["owner", "founder", "c_level", "vp", "head"],
+        "functions": ["marketing", "growth"],
         "hiring_keywords": [],    # roles your service replaces, e.g. "seo", "web developer"
     },
     "writer_creator": {
         "label": "Writer / creator",
         "help": "Meet founders who post, speak and launch, and teams that need content.",
         "signals": _signals("founder_posts", "news", "new_service", "funding"),
-        "titles": CORE_TITLES,
-        "areas": ["Content", "Marketing", "Brand"],
+        "seniority": ["owner", "founder", "c_level", "head", "director"],
+        "functions": ["content", "marketing"],
         "hiring_keywords": ["content", "copywriter", "writer", "editor"],
     },
     "custom": {
         "label": "Custom",
         "help": "Start with every signal on and set everything yourself.",
         "signals": _signals(*SIGNAL_DEFAULTS),
-        "titles": CORE_TITLES,
-        "areas": [],
+        "seniority": ["owner", "founder", "c_level"],
+        "functions": [],
         "hiring_keywords": [],
     },
 }
@@ -115,8 +164,8 @@ def new_profile(goal: str, name: str, description: str = "") -> dict:
         "goal": goal,
         "description": description,
         "company_types": [],
-        "titles": list(preset["titles"]),
-        "areas": list(preset["areas"]),
+        "seniority": list(preset["seniority"]),
+        "functions": list(preset["functions"]),
         "hiring_keywords": list(preset["hiring_keywords"]),
         "exclusions": [],
         "signals": copy.deepcopy(preset["signals"]),
@@ -125,10 +174,22 @@ def new_profile(goal: str, name: str, description: str = "") -> dict:
 
 
 def new_company_type(key: str, label: str, person_label: str = "") -> dict:
-    """One kind of company you target (empty regions = any country, no size limit)."""
-    return {"key": key, "label": label, "person_label": person_label or f"{label} founder",
-            "keywords": [], "regions": [], "headcount_min": None, "headcount_max": None,
-            "funding": list(FUNDING_CHOICES)}
+    """One kind of company you target, with every standard company filter.
+    Empty lists and None mean "no limit"."""
+    return {
+        "key": key, "label": label, "person_label": person_label or f"{label} founder",
+        "keywords": [],                 # type / industry words, e.g. "clay agency", "saas"
+        "regions": [],                  # countries or regions (e.g. "Nordics"); empty = anywhere
+        "headcount_min": None,
+        "headcount_max": None,
+        "include_unknown_size": True,   # keep companies whose size we could not find
+        "funding_stages": list(FUNDING_STAGES),
+        "raised_within_months": None,   # e.g. 6 = only companies that raised in the last 6 months
+        "hiring_now": False,            # True = only companies with an open, fresh job ad
+        "founded_from": None,           # year, e.g. 2018
+        "founded_to": None,
+        "tech_stack": [],               # e.g. ["HubSpot"]; any of them counts
+    }
 
 
 def with_defaults(profile: dict) -> dict:
@@ -146,6 +207,10 @@ def with_defaults(profile: dict) -> dict:
     return p
 
 
+def _whole_number(value) -> bool:
+    return value is None or (isinstance(value, int) and not isinstance(value, bool) and value >= 1)
+
+
 def problems(profile: dict) -> list[str]:
     """Everything wrong with a profile, in plain words. An empty list means it is fine."""
     out = []
@@ -159,25 +224,34 @@ def problems(profile: dict) -> list[str]:
     keys = [t.get("key") for t in types]
     for t in types:
         key = t.get("key") or ""
+        name = t.get("label") or key
         if not re.fullmatch(r"[a-z0-9_]+", key):
             out.append(f"Company type key '{key}' must be lowercase letters, numbers or _.")
         if keys.count(key) > 1:
             out.append(f"Company type key '{key}' is used twice.")
         if not t.get("label"):
             out.append(f"Company type '{key}' needs a label.")
-        for field in ("headcount_min", "headcount_max"):
-            size = t.get(field)
-            if size is not None and (not isinstance(size, int) or size < 1):
-                out.append(f"Company type '{key}': {field} must be a whole number or empty.")
-        if (t.get("headcount_min") or 0) > (t.get("headcount_max") or 10**9):
-            out.append(f"Company type '{key}': headcount_min is bigger than headcount_max.")
-        bad = [f for f in t.get("funding") or [] if f not in FUNDING_CHOICES]
+        if not t.get("keywords"):
+            out.append(f"{name}: add at least one type / industry keyword.")
+        for field in ("headcount_min", "headcount_max", "raised_within_months", "founded_from", "founded_to"):
+            if not _whole_number(t.get(field)):
+                out.append(f"{name}: {field} must be a whole number or empty.")
+        if _whole_number(t.get("headcount_min")) and _whole_number(t.get("headcount_max")) and \
+                (t.get("headcount_min") or 0) > (t.get("headcount_max") or 10**9):
+            out.append(f"{name}: the smallest headcount is bigger than the biggest.")
+        bad = [f for f in t.get("funding_stages") or [] if f not in FUNDING_STAGES]
         if bad:
-            out.append(f"Company type '{key}': funding can only be {', '.join(FUNDING_CHOICES)}.")
-        if not t.get("funding"):
-            out.append(f"Company type '{key}': pick at least one funding option.")
-    if not profile.get("titles"):
-        out.append("Add at least one decision-maker title (e.g. Founder).")
+            out.append(f"{name}: unknown funding stage {', '.join(bad)}.")
+        if not t.get("funding_stages"):
+            out.append(f"{name}: pick at least one funding stage.")
+    bad = [x for x in profile.get("seniority") or [] if x not in SENIORITY]
+    if bad:
+        out.append(f"Unknown seniority {', '.join(bad)}. Known: {', '.join(SENIORITY)}.")
+    if not profile.get("seniority"):
+        out.append("Pick at least one seniority (e.g. Founder).")
+    bad = [x for x in profile.get("functions") or [] if x not in FUNCTIONS]
+    if bad:
+        out.append(f"Unknown function {', '.join(bad)}. Known: {', '.join(FUNCTIONS)}.")
     signals = profile.get("signals") or {}
     for kind, s in signals.items():
         if kind not in SIGNAL_DEFAULTS:
@@ -266,15 +340,24 @@ def type_label(profile: dict, key: str | None, person: bool = False) -> str:
     return (key or "").replace("_", " ").capitalize()
 
 
-def guess_company_type(profile: dict, text: str | None) -> str:
-    """Our own guess from a description (stored as low confidence): the first company type
-    whose keywords appear in the text, else the LAST type (list the most general one last)."""
+def keyword_hits(t: dict, text: str | None) -> int:
+    """How many of a company type's keywords appear in a text (whole words, any case)."""
     words = (text or "").lower()
+    return sum(1 for k in t["keywords"] if re.search(rf"(?<![a-z0-9]){re.escape(k.lower())}(?![a-z0-9])", words))
+
+
+def best_type(profile: dict, text: str | None) -> str | None:
+    """The company type whose keywords appear most often in the text, or None if none do."""
+    hits = [(keyword_hits(t, text), -i, t["key"]) for i, t in enumerate(profile["company_types"])]
+    hits = [h for h in hits if h[0] > 0]
+    return max(hits)[2] if hits else None
+
+
+def guess_company_type(profile: dict, text: str | None) -> str:
+    """Our own guess for an imported company (stored as low confidence): the best keyword
+    match, else the LAST type (list the most general one last)."""
     types = profile["company_types"]
-    for t in types:
-        if any(k.lower() in words for k in t["keywords"]):
-            return t["key"]
-    return types[-1]["key"] if types else ""
+    return best_type(profile, text) or (types[-1]["key"] if types else "")
 
 
 def region_terms(profile: dict) -> list[str] | None:

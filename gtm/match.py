@@ -1,0 +1,206 @@
+"""The engine's rules, in plain code (no AI), all driven by the active ICP profile.
+
+  company_type_for(profile, company)     which of the profile's company types it is (or None)
+  fit_problems(type, company, signals)   why a company does NOT fit that type ([] = it fits)
+  seniority_of(title)                    'Head of Sales' -> 'head'
+  is_decision_maker(profile, title)      only these people are ever added
+  freshness(profile, signal, today)      1.0 (brand new) .. 0.5 (end of its window), None = too old
+  score(profile, company, signals, ...)  0-100
+  best_signal(profile, signals, today)   the signal that becomes "why now"
+
+A "company" here is a plain dict with the columns of the companies table (name, country,
+headcount, funding_status, last_funding, founded_year, tech_stack, what_they_do...).
+A "signal" is a dict with kind, title, url, signal_date and confidence.
+"""
+import re
+from datetime import date
+
+from . import clean, profiles
+
+# ---- Score weights -------------------------------------------------------------------
+FIT_POINTS = 25          # passes every filter of a company type
+KNOWN_SIZE_POINTS = 5    # ...and its size is known (unknown size scores a bit lower)
+EXTRA_SIGNAL_POINTS = 5  # each extra fresh signal, up to two
+LOW_CONFIDENCE = 0.5     # a low-confidence signal counts half
+
+
+def _today(today) -> date:
+    return date.fromisoformat(today) if isinstance(today, str) else (today or date.today())
+
+
+def _days_old(signal_date: str | None, today) -> int | None:
+    """Days between a signal's date and today; None if it has no real date."""
+    try:
+        return (_today(today) - date.fromisoformat((signal_date or "")[:10])).days
+    except ValueError:
+        return None
+
+
+# ---- Companies ------------------------------------------------------------------------
+
+def company_text(company: dict) -> str:
+    return " ".join(str(company.get(k) or "") for k in ("name", "what_they_do", "industry", "tech_stack"))
+
+
+def company_type_for(profile: dict, company: dict) -> dict | None:
+    """The profile's company type for this company: the one already stored, else the best
+    keyword match. None means it matches none of your types."""
+    key = company.get("company_type")
+    t = profiles.company_type(profile, key)
+    if t:
+        return t
+    return profiles.company_type(profile, profiles.best_type(profile, company_text(company)))
+
+
+def headcount_number(headcount: str | None) -> tuple[int, int] | None:
+    """'12' -> (12, 12); '11-50' -> (11, 50); '1001+' -> (1001, 10**6); '' -> None."""
+    h = (headcount or "").strip()
+    if re.fullmatch(r"\d+", h):
+        return int(h), int(h)
+    m = re.fullmatch(r"(\d+)\s*-\s*(\d+)", h)
+    if m:
+        return int(m.group(1)), int(m.group(2))
+    m = re.fullmatch(r"(\d+)\+", h)
+    return (int(m.group(1)), 10**6) if m else None
+
+
+def fit_problems(profile: dict, t: dict, company: dict, signals: list[dict], today=None) -> list[str]:
+    """Why this company does not fit company type t. An empty list means it fits.
+    Unknown values pass, except size (that is what "include unknown size" decides)."""
+    out = []
+    text = company_text(company).lower()
+    for word in profile["exclusions"]:
+        if re.search(rf"(?<![a-z0-9]){re.escape(word.lower())}(?![a-z0-9])", text):
+            out.append(f"excluded word '{word}'")
+    if t["regions"]:
+        if not company.get("country"):
+            out.append("country unknown")
+        elif not clean.mentions_region(company["country"], t["regions"]):
+            out.append(f"country {company['country']} is not in {', '.join(t['regions'])}")
+    size = headcount_number(company.get("headcount"))
+    if size is None:
+        if not t["include_unknown_size"] and (t["headcount_min"] or t["headcount_max"]):
+            out.append("size unknown")
+    else:
+        lo, hi = size
+        # A range fits if it overlaps the wanted size ("11-50" can be 25 people).
+        if t["headcount_max"] and lo > t["headcount_max"]:
+            out.append(f"too big ({company['headcount']})")
+        if t["headcount_min"] and hi < t["headcount_min"]:
+            out.append(f"too small ({company['headcount']})")
+    stage = clean.funding_stage(company.get("funding_status"), company.get("last_funding"))
+    if stage not in t["funding_stages"]:
+        out.append(f"funding stage {profiles.FUNDING_STAGES[stage].lower()} not wanted")
+    if t["raised_within_months"]:
+        days = [_days_old(s.get("signal_date"), today) for s in signals if s["kind"] == "funding"]
+        if not any(d is not None and d <= t["raised_within_months"] * 31 for d in days):
+            out.append(f"no funding in the last {t['raised_within_months']} months")
+    if t["hiring_now"]:
+        if not any(s["kind"] == "hiring" and freshness(profile, s, today) for s in signals):
+            out.append("not hiring now")
+    year = company.get("founded_year")
+    if year and t["founded_from"] and int(year) < t["founded_from"]:
+        out.append(f"founded {year}, before {t['founded_from']}")
+    if year and t["founded_to"] and int(year) > t["founded_to"]:
+        out.append(f"founded {year}, after {t['founded_to']}")
+    if t["tech_stack"]:
+        stack = (company.get("tech_stack") or "").lower()
+        if not any(tool.lower() in stack for tool in t["tech_stack"]):
+            out.append(f"does not use {' or '.join(t['tech_stack'])}")
+    return out
+
+
+# ---- People -------------------------------------------------------------------------
+
+def _has(title: str, word: str) -> bool:
+    return re.search(rf"(?<![a-z]){re.escape(word)}(?![a-z])", title) is not None
+
+
+def seniority_of(title: str | None) -> str | None:
+    """'Co-founder & CEO' -> 'owner'/'founder'/... (the first level that matches, top down)."""
+    t = (title or "").lower()
+    for level, (_, words) in profiles.SENIORITY.items():
+        if any(_has(t, w.strip()) for w in words):
+            return level
+    return None
+
+
+def is_decision_maker(profile: dict, title: str | None) -> bool:
+    """Owners, founders and C-level (if chosen) always; VP / Head / Director / Manager (if
+    chosen) only in one of the profile's functions. No title = not a decision maker."""
+    level = seniority_of(title)
+    if level not in profile["seniority"]:
+        return False
+    if level in profiles.TOP_LEVELS or not profile["functions"]:
+        return True
+    t = (title or "").lower()
+    return any(_has(t, w.strip()) for f in profile["functions"] for w in profiles.FUNCTIONS[f][1])
+
+
+# ---- Signals and the score ----------------------------------------------------------
+
+def freshness(profile: dict, signal: dict, today=None) -> float | None:
+    """How fresh a signal is for this profile: 1.0 today, 0.5 at the end of its window.
+    None = it does not count (signal switched off, no real date, or too old)."""
+    rule = profile["signals"].get(signal["kind"])
+    if not rule or not rule["use"]:
+        return None
+    age = _days_old(signal.get("signal_date"), today)
+    # A date up to 60 days ahead (e.g. next month's YC batch) counts as brand new.
+    if age is None or age < -60 or age > rule["fresh_days"]:
+        return None
+    return 1.0 - 0.5 * max(age, 0) / rule["fresh_days"]
+
+
+def signal_points(profile: dict, signal: dict, today=None) -> float:
+    f = freshness(profile, signal, today)
+    if f is None:
+        return 0.0
+    points = profile["signals"][signal["kind"]]["points"] * f
+    return points * (LOW_CONFIDENCE if signal.get("confidence") == "low" else 1)
+
+
+def best_signal(profile: dict, signals: list[dict], today=None) -> dict | None:
+    """The signal worth most points right now (this becomes "why now")."""
+    scored = [(signal_points(profile, s, today), s.get("signal_date") or "", i, s) for i, s in enumerate(signals)]
+    scored = [x for x in scored if x[0] > 0]
+    return max(scored, key=lambda x: x[:3])[3] if scored else None
+
+
+# Problems the engine can still solve by looking further (reading the company's pages).
+UNKNOWN_YET = {"country unknown", "size unknown"}
+
+
+def score(profile: dict, company: dict, signals: list[dict], today=None,
+          lenient: bool = False) -> tuple[int, list[str]]:
+    """0-100 and the reasons. 0 = does not fit any of your company types.
+      25  fits every filter of one company type
+      +5  its size is known
+      +up to 60 for the best fresh signal (its points x freshness, half if low confidence)
+      +5 for each other fresh signal, up to two
+    lenient=True ignores a country or size that is still unknown (used before looking them up).
+    """
+    t = company_type_for(profile, company)
+    if t is None:
+        return 0, ["matches none of your company types"]
+    problems = fit_problems(profile, t, company, signals, today)
+    if lenient:
+        problems = [p for p in problems if p not in UNKNOWN_YET]
+    if problems:
+        return 0, problems
+    total = FIT_POINTS + (KNOWN_SIZE_POINTS if headcount_number(company.get("headcount")) else 0)
+    points = sorted((signal_points(profile, s, today) for s in signals), reverse=True)
+    points = [p for p in points if p > 0]
+    if points:
+        total += points[0] + EXTRA_SIGNAL_POINTS * min(len(points) - 1, 2)
+    return min(100, round(total)), []
+
+
+JOB_WORDS = {"founder", "founding", "engineer", "team", "ceo", "cto", "head", "director", "manager", "sales",
+             "marketing", "partner", "owner", "leaders", "hiring", "careers", "about", "contact", "the", "our"}
+
+
+def looks_like_a_name(name: str | None) -> bool:
+    """'Jane Doe' yes; 'Founding Engineer' or 'Our Team' no. At least two words, no job words."""
+    words = (name or "").lower().split()
+    return 2 <= len(words) <= 4 and not JOB_WORDS & set(words)

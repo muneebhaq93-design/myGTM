@@ -35,6 +35,9 @@ enriched fact keeps its source URL and a code-set confidence label.
 - `gtm/queries.py` the lists and numbers pages show (tested without Streamlit)
 - `gtm/profiles.py` ICP profiles: goal presets, load/save/validate, the active profile;
   `profiles/*.yaml` the saved profiles, `profiles/active.txt` which one is in use
+- `gtm/engine.py` the engine run; `gtm/match.py` fit / decision maker / freshness / score rules;
+  `gtm/sources/` yc, clay, hubspot, sec, hn, ats, funding, companies_house, tavily, site (company
+  pages), web (safe fetching); `gtm/env.py` reads free keys from `.env` (see `.env.example`)
 - `gtm/panels.py` detail-panel pieces shared by People and Companies (facts, sources, signals)
 - `gtm/cli.py` commands (`python -m gtm --help`)
 - `app.py` Streamlit entry point (sidebar menu); `views/` one file per page; `gtm/ui.py` shared look
@@ -42,17 +45,35 @@ enriched fact keeps its source URL and a code-set confidence label.
 - `.streamlit/config.toml` theme colours; `config.yaml` source settings only (job board slugs, feed URLs)
 
 ## Engine rules (Step 4 must follow these)
-- **Everything comes from the active ICP profile** (`profiles.active()`): company types with
-  their keywords, regions, headcount_min/max and funding; decision-maker titles and areas; hiring
-  keywords; exclusions; which signals count with `fresh_days` and `points`; which sources are
-  on. Company and person types are the profile's type keys; labels come from the profile.
+- **Everything comes from the active ICP profile** (`profiles.active()`), which uses the
+  **standard filter fields** for every user and goal: per company type `keywords`, `regions`,
+  `headcount_min/max`, `include_unknown_size`, `funding_stages`, `raised_within_months`,
+  `hiring_now`, `founded_from/to`, `tech_stack`; per profile `seniority`, `functions`,
+  `hiring_keywords`, `exclusions`, `signals` (`use`, `fresh_days`, `points`) and `sources`.
+  Company and person types are the profile's type keys; labels come from the profile.
+- **The engine** is `gtm/engine.py` (`python -m gtm discover`), rules in `gtm/match.py`, sources in
+  `gtm/sources/` (each returns `Lead`s). All fetching goes through `sources/web.get`, which
+  refuses linkedin.com. Limits (Tavily monthly budget, look-ups per run) are in `config.yaml`.
+- **Job boards for every company:** `engine.check_boards` reads Greenhouse/Lever/Ashby for every
+  saved company (known boards each run, others re-probed every 30 days via `ats.find_boards`,
+  slugs guessed from domain and name); new leads are probed during enrichment. Greenhouse jobs
+  are dated by `first_published`, not `updated_at`.
+- **Tavily budget:** one per-run cap (`tavily_per_run`) shared by every Tavily use; `Run.tavily_used`
+  reports the credits each run spent.
+- **Never twice:** same normalized domain (`clean.domain`) or same name = same company.
+- **Freshness:** hiring within 30 days and still open (`recheck_hiring` deletes 404/closed),
+  funding within 183 days, other signals 60 days; defaults in the shipped profile, editable per
+  profile. **No real date on the source = no signal.** Fresher signals score higher.
+- **People:** decision makers only (`match.is_decision_maker`); no email guessing; LinkedIn =
+  Google search link, or Tavily search-result snippets, never a linkedin.com page.
 - **Headcount** is always a number ("12") or a range (1-10, 11-50, 51-200, 201-500, 501-1000,
   1001+), via `clean.normalize_headcount`. Guesses get low confidence; the original wording is
   kept as a `headcount_as_found` fact.
-- **Signal date check:** every new signal is checked with `pages.source_date` +
-  `clean.check_signal_date`. If the source is unreachable, has no date, or its date is more than
-  one month from the date the signal claims, the signal is **low** confidence and the reason is
-  saved in `signals.date_check`. (`python -m gtm check-dates` re-checks all signals.)
+- **Signal date check:** a signal's date must come from the source itself (structured data such
+  as a job board, filing or feed date, or the page's publish date). `python -m gtm check-dates`
+  re-checks every signal with `pages.source_date` + `clean.check_signal_date`: unreachable, no
+  date, or more than one month from the claimed date = **low** confidence with the reason in
+  `signals.date_check`.
 - **Confidence** (facts): 2+ different sources agree = high, one source = medium, our own
   inference = low. Set by code only, never AI.
 - **date_added** is the one date for a person: the day they joined the Today list.
@@ -64,6 +85,16 @@ enriched fact keeps its source URL and a code-set confidence label.
   Wrong region, Not GTM, Inactive, Other). The engine must **never suggest a skipped person
   again**: `add_person` refuses duplicates, and the daily run must never put a Skip person on
   Today. Skipped people stay in the database; the People page can restore them.
+
+## Define ICP page rules (Step 4 part C)
+- A standard, Sales Navigator-style filter panel for **any** user, any profile, any goal preset:
+  company filters (headcount ranges, countries/regions, type/industry, funding stage, raised in
+  last X months, hiring now, founded year, tech stack, include unknown size) and person filters
+  (seniority, function), exactly the fields in `profiles.new_company_type` / `new_profile`.
+- Create a profile from scratch or from a goal preset, edit any profile, save it, make it active.
+- A new user with no profile lands on this page first.
+- The plain-English box fills the filters via `claude -p` (the owner's plan, no API key); the
+  user adjusts them by hand before saving. The owner's profile is only the shipped example.
 
 ## Ice breaker rules (Step 5 must follow these)
 - Runs **only** when the owner presses ▶ on one person (never automatically, never in bulk),

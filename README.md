@@ -36,12 +36,18 @@ python -m gtm list                   # companies
 python -m gtm people                 # people, newest first (shows each person's id)
 python -m gtm delete-person 12       # delete a person and everything about them
 python -m gtm export-csv             # people, for Google Sheets
+python -m gtm discover               # the engine: find companies, people and fresh signals
+python -m gtm rescore                # score every company again with the active profile
+python -m gtm recheck-hiring         # remove job-ad signals whose job page is gone
 python -m gtm profiles               # saved ICP profiles (* = active)
 python -m gtm show-profile           # what the active profile says, and any problems
 python -m gtm use-profile my-file.yaml
 python -m gtm new-profile "SEO for dentists" --goal service_provider
 python -m pytest -q                  # run tests
 ```
+
+Free keys (optional) go in `.env`: copy `.env.example` and fill in Tavily, Companies House
+and your SEC contact email. A missing key just skips that source.
 
 ## Privacy (GDPR)
 

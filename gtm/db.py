@@ -14,6 +14,7 @@ import sqlite3
 from datetime import date, datetime
 from pathlib import Path
 
+from . import clean
 from .config import ROOT
 
 DB_PATH = ROOT / "data" / "pipeline.db"
@@ -42,6 +43,7 @@ CREATE TABLE IF NOT EXISTS companies (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
     website TEXT,
+    domain TEXT,                  -- 'acme.com', from the website: the same domain is never added twice
     company_type TEXT,            -- a company type key from your ICP profile, e.g. 'agency'
     country TEXT,
     headcount TEXT,               -- a number ("12") or a range ("11-50"); see clean.normalize_headcount
@@ -52,6 +54,7 @@ CREATE TABLE IF NOT EXISTS companies (
     what_they_do TEXT,
     research_notes TEXT,          -- your own notes / angles about the company
     score INTEGER,                -- 0-100, set by code
+    boards_checked_on TEXT,       -- last time we looked for its Greenhouse / Lever / Ashby board
     date_found TEXT
 );
 CREATE TABLE IF NOT EXISTS people (
@@ -106,6 +109,17 @@ CREATE TABLE IF NOT EXISTS history (
     action TEXT NOT NULL,
     note TEXT
 );
+CREATE TABLE IF NOT EXISTS looked_at (  -- companies the engine checked that did not fit
+    key TEXT PRIMARY KEY,              -- domain, or the name in lower case
+    name TEXT, reason TEXT,
+    checked_on TEXT                    -- looked at again after engine.recheck_after_days
+);
+CREATE TABLE IF NOT EXISTS usage (     -- how many searches a free source used each month
+    month TEXT NOT NULL,               -- '2026-12'
+    source TEXT NOT NULL,              -- e.g. 'tavily'
+    count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (month, source)
+);
 """
 
 
@@ -133,11 +147,21 @@ def _now() -> str:
 
 # ---- Companies -----------------------------------------------------------------
 
+def find_company(conn, name: str = "", website: str | None = None):
+    """The company with this website's domain, else with this name (any case). None if new."""
+    dom = clean.domain(website)
+    row = conn.execute("SELECT * FROM companies WHERE domain = ?", (dom,)).fetchone() if dom else None
+    return row or conn.execute("SELECT * FROM companies WHERE name = ?", (name.strip(),)).fetchone()
+
+
 def upsert_company(conn, name: str, **fields) -> int:
-    """Create the company if new; otherwise fill in only fields that are still empty."""
+    """Create the company if new; otherwise fill in only fields that are still empty.
+    "Same company" = same domain (acme.com = www.acme.com/about) or same name."""
     name = name.strip()
     fields = {k: v for k, v in fields.items() if v not in (None, "")}
-    row = conn.execute("SELECT * FROM companies WHERE name = ?", (name,)).fetchone()
+    if clean.domain(fields.get("website")):
+        fields["domain"] = clean.domain(fields["website"])
+    row = find_company(conn, name, fields.get("website"))
     if row is None:
         fields.setdefault("date_found", _today())
         cols = ["name", *fields]
@@ -150,6 +174,20 @@ def upsert_company(conn, name: str, **fields) -> int:
     if empty:
         update_company(conn, row["id"], **empty)
     return row["id"]
+
+
+def use_search(conn, source: str, n: int = 1) -> None:
+    """Count searches used this month (free tiers have a monthly limit)."""
+    month = _today()[:7]
+    conn.execute("INSERT INTO usage (month, source, count) VALUES (?, ?, ?) "
+                 "ON CONFLICT(month, source) DO UPDATE SET count = count + ?", (month, source, n, n))
+    conn.commit()
+
+
+def searches_used(conn, source: str) -> int:
+    row = conn.execute("SELECT count FROM usage WHERE month = ? AND source = ?",
+                       (_today()[:7], source)).fetchone()
+    return row["count"] if row else 0
 
 
 def update_company(conn, company_id: int, **fields) -> None:

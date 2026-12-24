@@ -16,3 +16,13 @@ funding_feeds:
   - https://tech.eu/category/funding/feed/
   - https://www.wamda.com/feed
   - https://betakit.com/feed/
+
+# Limits that keep every run free and polite.
+engine:
+  tavily_monthly: 1000        # Tavily's free plan: searches per month
+  tavily_keep_spare: 50       # stop this many searches before the limit
+  tavily_per_run: 25          # at most this many Tavily searches per run
+  enrich_per_run: 15          # new companies whose website and people we look up per run
+  sec_filings_per_run: 40     # Form D filings read per run
+  recheck_after_days: 30      # a company that did not fit is looked at again after this
+

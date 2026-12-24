@@ -5,7 +5,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from . import db, importer, profiles
+from . import db, engine, importer, profiles
 from .config import ROOT, load_config
 from .clean import check_signal_date, normalize_headcount
 from .sources import ats, funding, pages
@@ -158,6 +158,36 @@ def cmd_people(args, conn, cfg):
               f"{r['status']:<12} {r['skip_reason'] or '':<12} {r['why_now'] or ''}")
 
 
+# ---- The engine (Step 4) ------------------------------------------------------------
+
+ENGINE_SOURCES = ["jobs", "funding_rss", "sec_form_d", "yc", "hn_hiring", "clay_partners",
+                  "hubspot_partners", "companies_house"]
+
+
+def cmd_discover(args, conn, cfg):
+    """Find companies, decision makers and fresh signals for the active profile."""
+    profile = profiles.active()
+    print(f"Profile: {profile['name']}")
+    result = engine.run(conn, profile, only=args.source or None, cfg=cfg)
+    print("\n".join(result.log))
+    print(f"Leads found: {result.found} · new companies: {result.new_companies} · "
+          f"new people waiting for Today: {result.new_people} · new signals: {result.new_signals} · "
+          f"did not fit: {result.not_fit} · closed job ads removed: {result.closed_jobs}")
+    lim = engine.limits(cfg)
+    print(f"Tavily credits used by this run: {result.tavily_used} · this month: "
+          f"{db.searches_used(conn, 'tavily')} of {lim['tavily_monthly']} (stops {lim['tavily_keep_spare']} early)")
+
+
+def cmd_rescore(args, conn, cfg):
+    fits = engine.rescore(conn)
+    print(f"Scored every company with the active profile: {fits} fit")
+
+
+def cmd_recheck_hiring(args, conn, cfg):
+    from .sources import web
+    print(f"Closed job ads removed: {engine.recheck_hiring(conn, web.session())}")
+
+
 # ---- ICP profiles ------------------------------------------------------------------
 
 def cmd_profiles(args, conn, cfg):
@@ -181,8 +211,15 @@ def cmd_show_profile(args, conn, cfg):
         lo, hi = t["headcount_min"], t["headcount_max"]
         size = (f"{lo}-{hi} people" if lo and hi else f"up to {hi} people" if hi
                 else f"{lo}+ people" if lo else "any size")
-        print(f"  - {t['label']} ({t['person_label']}): {where}, {size}, {'/'.join(t['funding'])}")
-    print(f"Decision makers: {', '.join(p['titles'])}; Head/VP of {', '.join(p['areas']) or '-'}")
+        size += "" if not (lo or hi) else (" (unknown size kept)" if t["include_unknown_size"] else "")
+        print(f"  - {t['label']} ({t['person_label']}): {where}, {size}, {'/'.join(t['funding_stages'])}")
+        extra = [f"raised in last {t['raised_within_months']} months" if t["raised_within_months"] else "",
+                 "hiring now" if t["hiring_now"] else "",
+                 f"founded {t['founded_from'] or '...'}-{t['founded_to'] or '...'}"
+                 if t["founded_from"] or t["founded_to"] else "",
+                 f"uses {' or '.join(t['tech_stack'])}" if t["tech_stack"] else ""]
+        print(f"      keywords: {', '.join(t['keywords'])}" + "".join(f"; {x}" for x in extra if x))
+    print(f"Seniority: {', '.join(p['seniority'])}; functions: {', '.join(p['functions']) or 'any'}")
     print(f"Hiring keywords: {', '.join(p['hiring_keywords']) or '-'}")
     print(f"Exclusions: {', '.join(p['exclusions']) or '-'}")
     for kind, s in p["signals"].items():
@@ -195,7 +232,9 @@ def cmd_show_profile(args, conn, cfg):
 
 def cmd_new_profile(args, conn, cfg):
     p = profiles.new_profile(args.goal, args.name)
-    p["company_types"] = [profiles.new_company_type("company", "Company", "Founder")]
+    starter = profiles.new_company_type("company", "Company", "Founder")
+    starter["keywords"] = ["startup"]   # an example: replace with words that describe your targets
+    p["company_types"] = [starter]
     file = profiles.save(p)
     print(f"Saved profiles/{file}. Edit its company types, then: python -m gtm use-profile {file}")
 
@@ -221,6 +260,11 @@ def main(argv=None):
     d.add_argument("id", type=int)
     sub.add_parser("list", help="List companies")
     sub.add_parser("people", help="List people, newest first")
+    ds = sub.add_parser("discover", help="Find new companies, people and signals (the engine)")
+    ds.add_argument("--source", action="append", choices=ENGINE_SOURCES,
+                    help="Only this source (repeat for several)")
+    sub.add_parser("rescore", help="Score every company again with the active profile")
+    sub.add_parser("recheck-hiring", help="Remove job-ad signals whose job page is gone")
     sub.add_parser("profiles", help="List saved ICP profiles (* = active)")
     u = sub.add_parser("use-profile", help="Choose the active ICP profile"); u.add_argument("file")
     sp = sub.add_parser("show-profile", help="Show a profile and check it for problems")
@@ -234,6 +278,7 @@ def main(argv=None):
         "import-csv": cmd_import_csv, "export-csv": cmd_export_csv,
         "add-company": cmd_add_company, "add-person": cmd_add_person,
         "delete-person": cmd_delete_person, "list": cmd_list, "people": cmd_people,
+        "discover": cmd_discover, "rescore": cmd_rescore, "recheck-hiring": cmd_recheck_hiring,
         "profiles": cmd_profiles, "use-profile": cmd_use_profile, "show-profile": cmd_show_profile,
         "new-profile": cmd_new_profile,
     }[args.cmd](args, conn, cfg)

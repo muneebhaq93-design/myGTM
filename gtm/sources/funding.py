@@ -48,9 +48,10 @@ def parse_feed(feed_text_or_url: str, source: str = "") -> list[FundingItem]:
             continue
         company, amount, rnd = hit
         summary = re.sub(r"<[^>]+>", "", e.get("summary", ""))[:600]
+        when = e.get("published_parsed") or e.get("updated_parsed")
+        published = f"{when.tm_year:04d}-{when.tm_mon:02d}-{when.tm_mday:02d}" if when else ""
         items.append(FundingItem(company, amount, rnd, title, summary, e.get("link", ""),
-                                 (e.get("published") or e.get("updated") or "")[:16],
-                                 source or parsed.feed.get("title", "")))
+                                 published, source or parsed.feed.get("title", "")))
     return items
 
 
@@ -63,3 +64,19 @@ def early_stage(item: FundingItem) -> bool:
     """Seed to Series A is where a 20-100 person team usually is."""
     r = item.round.lower()
     return r == "" or r.startswith(("pre-seed", "seed", "series a"))
+
+
+def to_lead(item: FundingItem, regions: list[str] | None):
+    """A funding news item as a Lead. The country is the first of your regions the article
+    mentions (None = no region limit, so we keep it with an unknown country)."""
+    from . import Lead, Signal
+    from ..clean import mentions_region
+    country = mentions_region(f"{item.headline} {item.summary}", regions) if regions else ""
+    title = f"{item.amount} {item.round}".strip()
+    lead = Lead(name=item.company, source="funding_rss", source_url=item.url, country=country or "",
+                what_they_do=item.summary[:600], funding_status="funded", last_funding=title)
+    if item.published:
+        lead.signals.append(Signal("funding", f"Raised {title}", item.url, item.published,
+                                   detail=item.headline, confidence="medium"))
+    return lead
+

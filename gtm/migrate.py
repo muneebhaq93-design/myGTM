@@ -48,6 +48,15 @@ def update_columns(conn, path=None) -> None:
     conn.execute("UPDATE people SET person_type = 'agency' WHERE person_type = 'agency_owner'")
     conn.execute("UPDATE people SET person_type = 'saas' WHERE person_type = 'saas_founder'")
     conn.execute("UPDATE signals SET kind = 'new_service' WHERE kind = 'agency_news'")
+    # Domains, so the same company is never added twice.
+    from . import clean
+    if "domain" not in [r[1] for r in conn.execute("PRAGMA table_info(companies)")]:
+        conn.execute("ALTER TABLE companies ADD COLUMN domain TEXT")
+        for row in conn.execute("SELECT id, website FROM companies").fetchall():
+            conn.execute("UPDATE companies SET domain = ? WHERE id = ?", (clean.domain(row[1]), row[0]))
+    conn.execute("CREATE INDEX IF NOT EXISTS companies_domain ON companies(domain)")
+    if "boards_checked_on" not in [r[1] for r in conn.execute("PRAGMA table_info(companies)")]:
+        conn.execute("ALTER TABLE companies ADD COLUMN boards_checked_on TEXT")
     conn.commit()
 
 

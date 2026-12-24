@@ -114,21 +114,26 @@ Every company found. Discovery starts with companies; outreach happens with thei
 My GTM works for anyone going to market as one person: a job seeker, a freelancer, an agency,
 a writer, a developer. Who you want to meet is not built into the program. It lives in an
 **ICP profile**, a small text file in the `profiles` folder. You can keep several and choose
-one to use (the **active** one). Every list, badge and filter, and later the search and the
-score, follows the active profile.
+one to use (the **active** one). Every list, badge and filter, the search and the score follow
+the active profile.
 
-A profile says:
+Every profile uses the same standard filters, like a Sales Navigator search:
 
 - **Goal**: Job seeker, Service provider (SEO, marketing, dev, design), Writer/creator or
   Custom. The goal is a starting point. It switches on the signals that usually matter for it
-  and suggests decision-maker titles.
-- **Company types**: the kinds of company you target, each with its own rules: keywords that
-  describe it, which countries (empty = anywhere; "Nordics" counts as its five countries), the smallest and biggest
-  team size, and which funding
-  counts (funded, bootstrapped, unknown). The first type gets a purple badge, the second blue,
-  and so on.
-- **Decision makers**: titles like Founder, CEO, Owner, Managing Director, plus "Head of" or
-  "VP of" the areas you list. Only these people get added.
+  and picks the usual seniority and functions.
+- **Company types**: the kinds of company you target. Each one has the company filters:
+  - type / industry keywords (whole words; any of them)
+  - countries or regions (empty = anywhere; "Nordics" means its five countries)
+  - smallest and biggest headcount, and **include unknown size** (keep companies whose size we
+    could not find; they score a little lower)
+  - funding stages: bootstrapped, pre-seed, seed, Series A, Series B, Series C or later, funded
+    (round unknown), unknown
+  - raised in the last X months, hiring now, founded between two years, tech stack
+  The first type gets a purple badge, the second blue, and so on.
+- **People** (seniority and function): who counts as a decision maker. Owners, founders and
+  C-level always count if you chose them; VP, Head, Director and Manager only in the functions
+  you chose (for example Head of Sales, but not Head of Engineering). Only these people get added.
 - **Hiring keywords**: job ads with these words count as a hiring signal.
 - **Exclusions**: words that rule a company out.
 - **Signals**: which reasons to reach out count, how recent they must be, and how many points
@@ -141,7 +146,8 @@ marketing agencies with 5-30 people in the US, UK, Ireland, the Netherlands, the
 bootstrapped). Its freshness rules: hiring within 30 days, funding within 6 months, everything
 else within 60 days.
 
-For now you manage profiles from the terminal (a **Define ICP** page comes later):
+For now you manage profiles from the terminal. A **Define ICP** page with the same filters
+comes next (Part C):
 
 ```powershell
 python -m gtm profiles                  # your profiles; * marks the active one
@@ -152,6 +158,58 @@ python -m gtm use-profile seo-for-dentists.yaml
 
 You can also open a profile file in any text editor. `show-profile` tells you in plain words
 if something is wrong (for example "Add at least one company type").
+
+## The engine (finding new people)
+
+```powershell
+python -m gtm discover                      # every source that is on in your profile
+python -m gtm discover --source clay_partners   # just one source
+```
+
+Each run reads free sources, keeps what fits your active profile, and scores it. It takes one
+or two minutes and prints what each source gave.
+
+**Where it looks** (all free):
+
+| Source | What it gives |
+|---|---|
+| Y Combinator company list | startups with website, team size, location; founders from their YC page |
+| Clay partner directory | agencies that build on Clay, with website and country |
+| Funding news (TechCrunch, tech.eu feeds) | companies that just raised, with the date |
+| Hacker News "Who is hiring" | this month's job ads that match your hiring keywords |
+| Greenhouse, Lever, Ashby job boards | open jobs with the day they were posted, for **every** company found or saved: the board its careers page links to, or the one its domain or name suggests (acme.com -> "acme"). Known boards are read every run; companies without one are tried again every 30 days |
+| Company websites | what they do, founded year, team size, tools they use, team page names, dated blog posts, their job board |
+| SEC Form D (needs your email in `.env`) | US companies that just raised, with their executive officers |
+| UK Companies House (free key) | UK companies and their current directors |
+| Tavily (free key, 1,000 searches a month) | decision makers from **LinkedIn search-result snippets** (we read the search result text; LinkedIn itself is never opened), dated news, HubSpot partner pages |
+
+A missing key only skips that source, with a message saying which key to add. Copy
+`.env.example` to `.env` and fill in what you have. `.env` is never put on GitHub.
+
+**The rules it follows:**
+
+- **Only what fits.** Every company is checked against your profile's filters. A company the
+  engine looked into that did not fit is not looked at again for 30 days.
+- **Never twice.** The same website (acme.com, www.acme.com/about) or the same name is the same
+  company. Someone you marked Not a fit is never added again.
+- **Decision makers only.** Founders, owners, CEOs and the Head/VP levels you chose. No email
+  addresses are ever guessed or stored.
+- **Fresh, dated signals only.** A job ad must be from the last 30 days and still open (a job
+  page that has gone is removed on the next run), funding from the last 6 months, anything else
+  from the last 60 days (your profile can change these). A source with no real date makes no
+  signal.
+- **The score (0-100), by plain rules:** 25 for fitting your filters, +5 if the size is known,
+  up to +60 for the best fresh signal (worth half when it is at the end of its window, and half
+  again if its date looks doubtful), +5 for each other fresh signal (up to two). A company that
+  does not fit scores 0.
+- **Why now** is the best fresh signal, with its source link.
+- **Free searches are counted.** Each run spends at most 25 Tavily searches (HubSpot pages,
+  people, news together) and says how many it used; it stops 50 short of the monthly 1,000.
+- **Fair turns.** Each run looks closely at up to 15 new companies, shared between your company
+  types, so thousands of startups never crowd out the agencies. The rest wait for the next run.
+
+New people **wait** until they get a place on Today (the "Find new people" button comes in
+Part C). The People page tells you how many are waiting.
 
 ## Your data and privacy
 

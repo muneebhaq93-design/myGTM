@@ -50,7 +50,7 @@ def normalize_headcount(text: str | None) -> tuple[str, bool]:
 
 # Different ways of writing the same country (used to match a profile's regions).
 COUNTRY_ALIASES = [
-    ["US", "USA", "United States", "U.S."],
+    ["US", "USA", "United States", "U.S.", "United States of America"],
     ["UK", "United Kingdom", "Britain", "England", "Scotland", "Wales"],
     ["UAE", "United Arab Emirates"],
     ["Netherlands", "The Netherlands", "Holland"],
@@ -72,6 +72,18 @@ def country_aliases(country: str) -> list[str]:
         if country.strip().lower() in (n.lower() for n in names):
             return names
     return [country.strip()]
+
+
+def mentions_region(text: str | None, regions: list[str]) -> str | None:
+    """Does a location text name one of the regions? Returns the region it matched, or None.
+    'London, England, United Kingdom' with regions [US, UK] -> 'UK'.
+    Short codes like 'US' must be in capitals, so the word "us" in a sentence does not count."""
+    for region in regions:
+        for name in country_aliases(region):
+            flags = 0 if len(name) <= 3 else re.IGNORECASE
+            if re.search(rf"(?<![A-Za-z]){re.escape(name)}(?![A-Za-z])", text or "", flags):
+                return region
+    return None
 
 
 def country_from_hq(hq: str | None) -> str:
@@ -133,3 +145,32 @@ def check_signal_date(title: str, source_date: str | None, source_error: str = "
     if months_apart(claim, source_date) > 1:
         return "low", f"date mismatch: signal says {claim}, source is dated {source_date}"
     return "medium", f"dates match ({source_date})"
+
+
+# ---- Domains (so the same company is never added twice) ----------------------------
+
+def domain(website: str | None) -> str | None:
+    """'https://www.Acme.com/about' -> 'acme.com'. Returns None for no website."""
+    w = (website or "").strip().lower()
+    if not w or " " in w:
+        return None
+    w = re.sub(r"^[a-z]+://", "", w).split("/")[0].split("?")[0].split(":")[0]
+    w = re.sub(r"^www\d?\.", "", w)
+    return w if "." in w else None
+
+
+# ---- Funding stage -------------------------------------------------------------------
+
+def funding_stage(funding_status: str | None, last_funding: str | None) -> str:
+    """'funded' + '$4M seed (Dec 2026)' -> 'seed'. See profiles.FUNDING_STAGES."""
+    if funding_status == "bootstrapped":
+        return "bootstrapped"
+    text = (last_funding or "").lower()
+    if funding_status != "funded" and not text:
+        return "unknown"
+    for stage, pattern in [("pre_seed", r"pre-?seed"), ("seed", r"\bseed"), ("series_a", r"series a\b"),
+                           ("series_b", r"series b\b"), ("series_c_plus", r"series [c-z]\b|growth round")]:
+        if re.search(pattern, text):
+            return stage
+    return "funded_other"
+
