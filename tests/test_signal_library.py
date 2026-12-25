@@ -216,7 +216,7 @@ def test_define_icp_shows_claudes_ranking_and_ideas_and_saves_the_ticks(temp_pro
     monkeypatch.setattr(icp_ai, "fill_filters", lambda goal, text: icp_ai.parse_reply(DENTAL_REPLY))
     at = AppTest.from_file(str(ROOT / "views" / "define_icp.py"), default_timeout=30).run()
     at.text_input[0].set_value("Dentists UK").run()
-    at.text_area[0].set_value("UK dental clinics with 5-20 staff").run()
+    next(t for t in at.text_area if t.label == "Who do you want to meet?").set_value("UK dental clinics with 5-20 staff").run()
     next(b for b in at.button if b.label.startswith("Fill")).click().run()
     assert not at.exception
     signals = next(d for d in at.dataframe if "signal" in d.value.columns).value

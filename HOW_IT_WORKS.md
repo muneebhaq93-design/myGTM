@@ -268,6 +268,7 @@ The SEC line shows the exact address it calls:
 python -m gtm discover                      # every source that is on in your profile
 python -m gtm discover --source clay_partners   # just one source
 python -m gtm add-daily                     # the same as the "Find new people" button
+python -m gtm icebreaker "Jane Doe"          # ice breakers for one person (--no-search, --refresh)
 ```
 
 Each run reads free sources, keeps what fits your active profile, and scores it. It takes one
@@ -332,11 +333,67 @@ A missing key only skips that source, with a message saying which key to add. Co
 New people **wait** until **Find new people** gives them a place on Today. The People page
 tells you how many are waiting.
 
+## Ice breakers
+
+Press the teal **▶** on a Today card (it opens a pop-up), open the **Ice breakers** tab in a
+person's panel on the People page, or run `python -m gtm icebreaker "Jane Doe"` (or their id).
+It only runs when you press it, for that one person: never in bulk, never on a schedule.
+
+**1. It gathers public facts by itself** (you don't have to paste anything):
+- free first: the company's saved signals with their sources, and the company's own About,
+  Blog and News pages (read once, then saved)
+- then up to **3 Tavily searches** on the person's name and company: recent posts, podcasts,
+  interviews, talks. LinkedIn only as **search snippets**: we read the result text and keep a
+  Google search link; a linkedin.com page is never opened. Public X posts and personal sites
+  are fine.
+
+Before it runs, it says **"May spend up to 3 Tavily credits"** (or that it is free). The
+searches count towards the same Tavily limits as the engine, and the **No Tavily credits**
+switch (`--no-search`) skips them. Everything found is saved with its source link and date,
+so pressing again, or writing new ice breakers, costs nothing. **Refresh: search again**
+(`--refresh`) looks again for new facts. The LinkedIn text box in the panel stays optional,
+for things you copy in yourself (like a post).
+
+**2. Claude writes them** (one `claude -p` call on your own plan). Its rules are in
+`.claude/commands/icebreaker.md`; the same file is the `/icebreaker` command if you use
+Claude Code yourself. Claude gets your goal and the **About me** line from your active profile
+(set it on Define ICP), and a numbered list of real facts. It writes:
+- **What they care about**: 3 to 5 short bullets, each with its source link
+- **3 to 5 ice breakers**, a mix of a comment on a recent post, a connection note (under 300
+  characters) and a genuine question. Each uses one real, specific fact and shows its source.
+
+Each fact is marked **by them** (their own post, profile, interview, podcast, talk, personal
+site, or text you pasted) or **about them** (someone else's post, an article, a saved signal).
+"By them" facts come first and Claude is told to prefer them; an "about them" fact must say
+whose it is. Facts about someone else with the same name are ignored.
+
+Ice breakers are written **from your About me angle**: at least one connects to your own field
+(for a GTM person: go-to-market, growth, how they found customers), and none asks a deep
+technical question you couldn't follow up on. No flattery, no pitch, no asking for a job, no
+"I came across your profile". If the facts are thin, it says so and writes fewer.
+
+Plain code then checks every line and removes it if it points to no real fact, **uses a number
+or a name that is not in the text of the fact it cites** (for example "1,000 customers" when
+the fact never says 1,000), is a connection note of 300 characters or more, or has flattery,
+a pitch, a job request or a stock opener. It also warns if none of them connects to your field.
+The message says how many were removed and why. The source shown is always the one
+My GTM saved for that fact, never a link Claude wrote. If your Claude usage limit is reached,
+it says "try again later" and keeps what was written before.
+
+**3. Using them**: each ice breaker has a **Copy** button (top right of the text) and a
+**Used** tick. The panel shows the date they were written, where the facts came from, and
+every fact found (under **Facts we found**). Deleting a person also deletes their ice breakers
+and the facts found for them.
+
 ## Tests
 
 `python -m pytest -q` runs every test. The tests can never spend anything: before each test,
-`tests/conftest.py` hides your `.env` and API keys, blocks the internet (any real web request
-fails at once) and blocks Claude. They never touch your database either: each test uses a
+`tests/conftest.py` hides your `.env` and API keys, blocks the internet (any web request or
+connection that leaves your computer fails at once), blocks starting any program (such as
+`claude`) and blocks Claude. So a test can never sit waiting on the network or a program:
+it fails straight away with a message saying what it tried. The whole suite takes about 20
+seconds; if it takes much longer, something else on the computer is busy (a long-running
+Claude Code session, for example, can use two CPU cores by itself). They never touch your database either: each test uses a
 temporary one.
 
 ## Your data and privacy

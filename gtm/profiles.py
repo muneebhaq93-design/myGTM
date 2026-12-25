@@ -6,6 +6,7 @@ different people, so nothing about the owner's own ICP lives in the code. Everyt
 engine and the score use comes from the ACTIVE profile:
 
   goal               job_seeker | service_provider | writer_creator | custom
+  about_me           1-2 lines about you; the ice breakers use it to sound relevant to you
   company_types      the kinds of company you target, each with the standard company filters:
                      keywords (type/industry), regions, headcount min/max, include unknown size,
                      funding stages, raised in the last X months, hiring now, founded year,
@@ -143,6 +144,7 @@ def new_profile(goal: str, name: str, description: str = "") -> dict:
         "name": name,
         "goal": goal,
         "description": description,
+        "about_me": "",           # 1-2 lines about you, so ice breakers fit you (e.g. "RevOps person, ex-agency")
         "company_types": [],
         "seniority": list(preset["seniority"]),
         "functions": list(preset["functions"]),
@@ -275,12 +277,22 @@ def list_profiles(folder: Path | None = None) -> list[dict]:
     return sorted((load(f.name, folder) for f in folder.glob("*.yaml")), key=lambda p: p["name"].lower())
 
 
+_cache: dict = {}   # path -> (file's change time and size, the profile read from it)
+
+
 def load(file: str, folder: Path | None = None) -> dict:
+    """Read a profile. The file is only read again when it changes (pages ask for the active
+    profile many times per click), and every caller gets its own copy to change freely."""
     folder = Path(folder or PROFILES_DIR)   # read when called, so tests can swap it
-    with open(folder / file, encoding="utf-8") as f:
-        p = with_defaults(yaml.safe_load(f) or {})
-    p["file"] = file
-    return p
+    path = folder / file
+    stamp = (path.stat().st_mtime_ns, path.stat().st_size)
+    cached = _cache.get(str(path))
+    if not cached or cached[0] != stamp:
+        with open(path, encoding="utf-8") as f:
+            p = with_defaults(yaml.safe_load(f) or {})
+        p["file"] = file
+        cached = _cache[str(path)] = (stamp, p)
+    return copy.deepcopy(cached[1])
 
 
 def save(profile: dict, folder: Path | None = None) -> str:

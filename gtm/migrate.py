@@ -57,6 +57,8 @@ def update_columns(conn, path=None) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS companies_domain ON companies(domain)")
     if "boards_checked_on" not in [r[1] for r in conn.execute("PRAGMA table_info(companies)")]:
         conn.execute("ALTER TABLE companies ADD COLUMN boards_checked_on TEXT")
+    if "researched_on" not in [r[1] for r in conn.execute("PRAGMA table_info(people)")]:
+        conn.execute("ALTER TABLE people ADD COLUMN researched_on TEXT")
     if "site_checked_on" not in [r[1] for r in conn.execute("PRAGMA table_info(companies)")]:
         conn.execute("ALTER TABLE companies ADD COLUMN site_checked_on TEXT")
     conn.commit()

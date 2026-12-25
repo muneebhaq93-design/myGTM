@@ -27,8 +27,9 @@ enriched fact keeps its source URL and a code-set confidence label.
   the badge helpers and the `gtm-*` CSS classes, so a rebrand is one file.
 - **Tests never touch `data/pipeline.db`**: use a temp database or a copy.
 - **Tests never read the real `.env`, keys, internet or Claude**: `tests/conftest.py` (autouse)
-  swaps `env.ENV_FILE`, removes the key variables, blocks `requests.Session.send` and stubs
-  `icp_ai.fill_filters`. Fake every answer (FakeHttp, fixtures).
+  swaps `env.ENV_FILE`, removes the key variables, blocks `requests.Session.send`, outside sockets
+  (`socket.connect`/`getaddrinfo`, loopback allowed for Streamlit) and `subprocess.Popen`, and stubs
+  `icp_ai.fill_filters` and `claude.ask`. Fake every answer (FakeHttp, fixtures).
 
 ## Layout
 - `gtm/db.py` SQLite schema (companies, people, signals, facts, history) and helpers (data/pipeline.db, not committed)
@@ -48,7 +49,11 @@ enriched fact keeps its source URL and a code-set confidence label.
   `.env` via `env.save`, Test = `keys.check_all`); `.env.example` lists the key names
 - `gtm/keys.py` `check-keys` (one cheap call per key); `gtm/icp_ai.py` plain English -> filters via
   `claude -p`; `views/define_icp.py` the Define ICP page
-- `gtm/panels.py` detail-panel pieces shared by People and Companies (facts, sources, signals)
+- `gtm/panels.py` detail-panel pieces shared by People and Companies (facts, sources, signals) and the ice
+  breaker panel (`icebreaker_panel`, used on Today in a pop-up and on People)
+- `gtm/research.py` public facts for one person (saved in `research`); `gtm/icebreakers.py` facts list,
+  prompt, plain-code rules check, saving (`icebreakers` table); `gtm/claude.py` the shared `claude -p` runner;
+  `.claude/commands/icebreaker.md` the ice breaker rules (also the `/icebreaker` command)
 - `gtm/cli.py` commands (`python -m gtm --help`)
 - `app.py` Streamlit entry point (sidebar menu); `views/` one file per page; `gtm/ui.py` shared look
 - `HOW_IT_WORKS.md` plain-language guide, updated with every page
@@ -152,6 +157,18 @@ enriched fact keeps its source URL and a code-set confidence label.
 - The pasted LinkedIn text and notes are **optional extra context**, never required.
 - Writes 3-5 natural ice breakers. **Each one cites its source** (a link or "saved signal").
   Ice breakers only: no connection notes or messages.
+
+## Ice breaker build notes (Step 5)
+- Up to 3 Tavily searches per press (`research.MAX_SEARCHES`), through `tavily.search` (run cap + month);
+  said before running (`research.may_spend`); saved, so a second press or rewrite is free; `refresh`.
+- Facts are numbered F1.. by code; Claude must name one per line; the shown source is OUR saved source.
+  `icebreakers.NOT_ALLOWED` and the 300-character note limit drop lines that break the rules.
+- Every number and name in a line must be in its cited fact's text (`icebreakers.unsupported`; the
+  person's/company's names and the About me are allowed); otherwise the line is dropped.
+- Facts are "by them" or "about them" (`icebreakers.by_them`, plain rules); "by them" first and preferred.
+- Write from the About me angle (`angle` per line; warn if none); no deep technical questions.
+- The profile's `about_me` and `goal` go in the prompt. Thin facts = fewer lines and a "thin" note.
+- `db.delete_person` removes their ice breakers and research (ON DELETE CASCADE).
 
 ## Commands
 - Install: `python -m pip install -r requirements.txt`

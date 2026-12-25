@@ -64,6 +64,7 @@ def collect() -> dict:
     get = lambda name, default: ss.get(k(name), default)
     p["name"] = get("name", p["name"]).strip()
     p["description"] = get("description", p.get("description") or "")
+    p["about_me"] = get("about_me", p.get("about_me") or "").strip()
     p["seniority"] = get("seniority", p["seniority"])
     p["functions"] = get("functions", p["functions"])
     p["hiring_keywords"] = get("hiring", p["hiring_keywords"])
@@ -137,6 +138,10 @@ else:
                      f"{profiles.PRESETS[draft['goal']]['help']}")
 
 st.text_input("Profile name", value=draft["name"], key=k("name"), placeholder="e.g. SEO clients in the UK")
+st.text_area("About me (for ice breakers)", value=(draft.get("about_me") or "").strip(), key=k("about_me"), height=70,
+             placeholder="e.g. RevOps person, ex-agency, looking for my next role at a small SaaS.",
+             help="1-2 lines about you. The ice breakers use it so they sound relevant to you. Never sent anywhere "
+                  "except to Claude when you press the ice breaker button.")
 
 # ---- 2. Plain English -> filters (Claude) ---------------------------------------------------
 with card("icp_english"):

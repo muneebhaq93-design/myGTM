@@ -11,7 +11,7 @@ from html import escape
 
 import streamlit as st
 
-from gtm import db, engine, profiles, queries
+from gtm import db, engine, panels, profiles, queries
 from gtm.ui import apply_theme, card, icebreaker_button, page_header, stat_card, text, type_badge
 
 apply_theme()
@@ -71,6 +71,13 @@ def on_follow_up(pid: int) -> None:
     db.set_follow_up(db.connect(), pid, when.isoformat() if when else None)
 
 
+@st.dialog("Ice breakers", width="large")
+def icebreaker_dialog(pid: int, name: str) -> None:
+    """The ▶ button: ice breakers for one person, in a pop-up (only when you press it)."""
+    st.markdown(f"**{escape(name)}**")
+    panels.icebreaker_panel(pid, f"today_{pid}")
+
+
 def person_row(p: dict, low_signals: list[dict]) -> None:
     """One person as a card: who, why now, LinkedIn, the quick controls and "Not a fit"."""
     pid = p["id"]
@@ -120,7 +127,7 @@ def person_row(p: dict, low_signals: list[dict]) -> None:
                           args=(pid,), label_visibility="collapsed", format="DD/MM/YYYY")
         with ib:
             if icebreaker_button(pid):
-                st.toast("Ice breakers come in Step 5.")
+                icebreaker_dialog(pid, p["name"])
 
 
 # Column widths for a person row: who | LinkedIn | Sent | Status | Follow up | ▶

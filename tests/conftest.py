@@ -3,20 +3,34 @@
 1. Your real .env and API keys are never read: the .env file is swapped for an empty one in a
    temp folder, and the key names are removed from the environment. So no test can use your
    Tavily, Companies House or SEC settings, and none can spend a credit.
-2. No test can reach the internet: any real web request fails at once with a clear message.
+2. No test can reach the internet or start a program: any web request, any connection that
+   leaves this computer and any subprocess (such as `claude` or `git`) fails AT ONCE with a
+   clear message, so a test can never sit waiting on the network, a program or Claude.
+   (Connections to 127.0.0.1 stay allowed: Streamlit's test runner uses them internally.)
    Tests use fake answers instead (see FakeHttp / FakeBoards in the tests).
-3. No test runs Claude: "Fill the filters with Claude" is replaced by a stub that says so.
+3. No test runs Claude: "Fill the filters with Claude" and every `claude -p` call (ice breakers)
+   are replaced by stubs that say so.
    A test that needs Claude's answer fakes it (tests/fixtures/claude_dental_reply.txt).
 """
+import socket
+import subprocess
+
 import pytest
 import requests
 
-from gtm import env, icp_ai
+from gtm import claude, env, icp_ai
 
 KEY_NAMES = ["TAVILY_API_KEY", "COMPANIES_HOUSE_API_KEY", "SEC_CONTACT_EMAIL"]
 
 
+LOCAL = {"127.0.0.1", "::1", "localhost"}
+
+
 class InternetBlocked(RuntimeError):
+    pass
+
+
+class ProgramBlocked(RuntimeError):
     pass
 
 
@@ -30,6 +44,28 @@ def no_real_keys_no_internet_no_claude(tmp_path_factory, monkeypatch):
         raise InternetBlocked(f"Tests must not use the internet (tried {request.url})")
     monkeypatch.setattr(requests.Session, "send", blocked)
 
+    real_connect, real_lookup = socket.socket.connect, socket.getaddrinfo
+
+    def connect(self, address):
+        if isinstance(address, tuple) and address[0] not in LOCAL:
+            raise InternetBlocked(f"Tests must not use the internet (tried {address[0]})")
+        return real_connect(self, address)
+
+    def lookup(host, *args, **kw):
+        if host not in LOCAL and host is not None:
+            raise InternetBlocked(f"Tests must not use the internet (looked up {host})")
+        return real_lookup(host, *args, **kw)
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+
+    def no_programs(self, args, *a, **kw):
+        raise ProgramBlocked(f"Tests must not start programs (tried {str(args)[:80]}); fake it instead")
+    monkeypatch.setattr(subprocess.Popen, "__init__", no_programs)
+
     def no_claude(goal, description):
         raise icp_ai.ClaudeUnavailable("Tests never run Claude.")
     monkeypatch.setattr(icp_ai, "fill_filters", no_claude)
+
+    def no_claude_at_all(prompt):
+        raise claude.ClaudeUnavailable("Tests never run Claude.")
+    monkeypatch.setattr(claude, "ask", no_claude_at_all)

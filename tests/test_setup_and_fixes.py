@@ -156,3 +156,31 @@ def test_setup_page_saves_keys_and_tests_them(monkeypatch):
     next(b for b in at.button if b.label == "Test").click().run()
     assert [s.value for s in at.success if "Tavily" in s.value] and any("SEC" in w.value for w in at.warning)
     assert any("only for UK targets" in m.value for m in at.markdown)
+
+
+# ---- Tests can never wait on the outside world -------------------------------------------------
+
+def test_programs_and_outside_connections_fail_at_once():
+    import socket
+    import subprocess
+    import time
+    t = time.time()
+    with pytest.raises(RuntimeError, match="must not start programs"):
+        subprocess.run(["claude", "--version"])
+    with pytest.raises(RuntimeError, match="must not use the internet"):
+        socket.create_connection(("api.tavily.com", 443), timeout=30)
+    with pytest.raises(RuntimeError, match="must not use the internet"):
+        socket.getaddrinfo("www.sec.gov", 443)
+    assert time.time() - t < 1                                   # failed fast, nothing waited
+
+
+def test_a_profile_is_read_once_and_each_caller_gets_its_own_copy(tmp_path):
+    import shutil
+    shutil.copy(ROOT / "profiles" / "job-seeker-gtm-agencies-and-us-saas.yaml", tmp_path / "p.yaml")
+    a = profiles.load("p.yaml", tmp_path)
+    a["company_types"][0]["regions"].append("Mars")              # changing my copy...
+    b = profiles.load("p.yaml", tmp_path)
+    assert "Mars" not in b["company_types"][0]["regions"]       # ...never changes the next one
+    b["name"] = "Renamed"
+    profiles.save(b, tmp_path)                                   # a saved change is read again
+    assert profiles.load("p.yaml", tmp_path)["name"] == "Renamed"

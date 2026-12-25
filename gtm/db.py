@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS people (
     pasted_linkedin_text TEXT,    -- posts or "about" text you paste in by hand
     icebreakers TEXT,             -- empty until you press the ice breaker button
     icebreakers_on TEXT,
+    researched_on TEXT,           -- last time public info was gathered for ice breakers
     UNIQUE(company_id, name)      -- never add the same person twice
 );
 CREATE TABLE IF NOT EXISTS signals (
@@ -95,6 +96,33 @@ CREATE TABLE IF NOT EXISTS facts (
     inferred INTEGER DEFAULT 0,   -- 1 = worked out by us, not stated by the source
     confidence TEXT,              -- 'high' | 'medium' | 'low', set by code (see confidence())
     found_on TEXT
+);
+-- Public information found for ice breakers (Step 5). Saved, so pressing again costs nothing.
+-- person_id empty = about the company (its About / Blog / News pages).
+CREATE TABLE IF NOT EXISTS research (
+    id INTEGER PRIMARY KEY,
+    company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+    person_id INTEGER REFERENCES people(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,           -- post, podcast, interview, talk, article, page, signal, pasted
+    title TEXT NOT NULL,
+    detail TEXT,                  -- the snippet or a short excerpt
+    url TEXT NOT NULL DEFAULT '', -- its source (a LinkedIn snippet keeps a Google search link instead)
+    info_date TEXT,               -- the date the source gives, if any
+    source TEXT,                  -- tavily, company_pages, signal, pasted
+    found_on TEXT NOT NULL
+);
+-- Ice breakers Claude wrote, one row per line. kind: cares_about (a "what they care about"
+-- bullet), comment, connection_note, question, or thin (a note that the facts were thin).
+CREATE TABLE IF NOT EXISTS icebreakers (
+    id INTEGER PRIMARY KEY,
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    fact TEXT,                    -- the one real fact it uses
+    source_url TEXT,              -- where that fact came from ('' = a saved signal without a link)
+    source_label TEXT,            -- e.g. "Podcast (Tavily search)", "Saved signal", "Pasted by you"
+    used INTEGER DEFAULT 0,       -- you ticked "Used"
+    written_on TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS history (
     id INTEGER PRIMARY KEY,

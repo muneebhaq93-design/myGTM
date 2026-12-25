@@ -137,7 +137,53 @@ def cmd_delete_person(args, conn, cfg):
     if not p:
         sys.exit(f"No person with id {args.id}")
     db.delete_person(conn, args.id)
-    print(f"Deleted {p['name']} and everything stored about them")
+    print(f"Deleted {p['name']} and everything stored about them (notes, history, facts, ice breakers, "
+          f"public info found for them)")
+
+
+def find_person(conn, who: str):
+    """A person by id ("12") or by name ("Jane Doe", or part of it if only one matches)."""
+    if who.isdigit():
+        return conn.execute("SELECT p.*, c.name AS company FROM people p JOIN companies c ON c.id = p.company_id "
+                            "WHERE p.id = ?", (int(who),)).fetchone()
+    rows = conn.execute("SELECT p.*, c.name AS company FROM people p JOIN companies c ON c.id = p.company_id "
+                        "WHERE p.name LIKE ? ORDER BY p.name = ? DESC, p.id", (f"%{who}%", who)).fetchall()
+    exact = [r for r in rows if r["name"].lower() == who.lower()]
+    if len(exact) == 1 or len(rows) == 1:
+        return (exact or rows)[0]
+    if rows:
+        matches = [f"  {r['id']}  {r['name']} ({r['company']})" for r in rows[:15]]
+        sys.exit("Several people match. Use their id:\n" + "\n".join(matches))
+    return None
+
+
+def cmd_icebreaker(args, conn, cfg):
+    """Ice breakers for one person (only this one, only now)."""
+    from . import claude, icebreakers, research
+    p = find_person(conn, args.person)
+    if not p:
+        sys.exit(f"Nobody called {args.person!r}. See python -m gtm people for names and ids.")
+    print(f"{p['name']} ({p['role'] or '-'}) at {p['company']}")
+    spend = research.may_spend(conn, p["id"], not args.no_search, args.refresh)
+    print(f"This may spend up to {spend} Tavily credits. To spend none, add --no-search." if spend
+          else "This spends no Tavily credits (it uses the facts already saved).")
+    try:
+        written, gathered = icebreakers.write(conn, p["id"], tavily_on=not args.no_search, refresh=args.refresh)
+    except claude.ClaudeUnavailable as e:
+        sys.exit(str(e))
+    print(f"Facts from: {icebreakers.sources_summary(conn, p['id'])} · Tavily credits used: {gathered.credits}")
+    for line in icebreakers.saved(conn, p["id"]):
+        if line["kind"] == "cares_about":
+            print(f"  cares about: {line['text']}  [{line['source_label']}] {line['source_url']}")
+        elif line["kind"] == "thin":
+            print(f"  note: {line['text']}")
+    for line in icebreakers.saved(conn, p["id"]):
+        if line["kind"] in icebreakers.KINDS:
+            print(f"\n[{icebreakers.KINDS[line['kind']]}] {line['text']}")
+            print(f"   fact: {(line['fact'] or '')[:160]}")
+            print(f"   source: {line['source_label']} {line['source_url']}")
+    for d in written.dropped:
+        print(f"  (removed by the rules check: {d})")
 
 
 def cmd_list(args, conn, cfg):
@@ -328,6 +374,10 @@ def main(argv=None):
     ad.add_argument("--limit", type=int, default=20)
     ad.add_argument("--no-search", action="store_true", help="Only use people already found (no searching)")
     sub.add_parser("check-keys", help="Test each free key in .env with one cheap call")
+    ib = sub.add_parser("icebreaker", help="Ice breakers for one person (by id or name)")
+    ib.add_argument("person", help='Their id (see "people") or name')
+    ib.add_argument("--no-search", action="store_true", help="Spend no Tavily credits (saved and free facts only)")
+    ib.add_argument("--refresh", action="store_true", help="Search again for new public facts")
     rf = sub.add_parser("remove-funds", help="Remove SEC Form D funds, banks and property companies (asks first)")
     rf.add_argument("--yes", action="store_true", help="Really remove them (a backup is made first)")
     sub.add_parser("recheck-hiring", help="Remove job-ad signals whose job page is gone")
@@ -344,7 +394,7 @@ def main(argv=None):
         "import-csv": cmd_import_csv, "export-csv": cmd_export_csv,
         "add-company": cmd_add_company, "add-person": cmd_add_person,
         "delete-person": cmd_delete_person, "list": cmd_list, "people": cmd_people,
-        "discover": cmd_discover, "remove-funds": cmd_remove_funds, "rescore": cmd_rescore, "add-daily": cmd_add_daily,
+        "discover": cmd_discover, "remove-funds": cmd_remove_funds, "icebreaker": cmd_icebreaker, "rescore": cmd_rescore, "add-daily": cmd_add_daily,
         "check-keys": cmd_check_keys, "recheck-hiring": cmd_recheck_hiring,
         "profiles": cmd_profiles, "use-profile": cmd_use_profile, "show-profile": cmd_show_profile,
         "new-profile": cmd_new_profile,

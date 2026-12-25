@@ -53,6 +53,7 @@ python -m gtm discover               # the engine: find companies, people and fr
 python -m gtm discover --no-search   # the same, spending no Tavily credits
 python -m gtm remove-funds           # remove SEC Form D funds and property companies (asks first)
 python -m gtm add-daily              # up to 20 new people join Today (the "Find new people" button)
+python -m gtm icebreaker "Jane Doe" # ice breakers for one person (--no-search, --refresh)
 python -m gtm check-keys             # test each free key in .env with one cheap call
 python -m gtm rescore                # score every company again with the active profile
 python -m gtm recheck-hiring         # remove job-ad signals whose job page is gone

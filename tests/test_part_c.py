@@ -122,7 +122,7 @@ def test_define_icp_page_fill_adjust_save(temp_profiles, monkeypatch):
         "seniority": ["owner"], "functions": [], "hiring_keywords": [], "exclusions": []})
     at = AppTest.from_file(str(ROOT / "views" / "define_icp.py"), default_timeout=30).run()
     at.text_input[0].set_value("SEO for dentists").run()
-    at.text_area[0].set_value("UK dental clinics").run()
+    next(t for t in at.text_area if t.label == "Who do you want to meet?").set_value("UK dental clinics").run()
     next(b for b in at.button if b.label.startswith("Fill")).click().run()
     at.button_group[0].set_value(["1-10", "11-50"]).run()          # headcount quick pick -> 1 to 50
     assert [n.value for n in at.number_input][:2] == [1, 50]

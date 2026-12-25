@@ -9,7 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from gtm import db, panels, profiles, queries
-from gtm.ui import apply_theme, card, icebreaker_button, page_header, status_badge, text, type_badge
+from gtm.ui import apply_theme, card, page_header, status_badge, text, type_badge
 
 apply_theme()
 conn = db.connect()
@@ -213,16 +213,10 @@ with right:
 
         # --- Ice breakers (Step 5)
         with tab_ib:
-            if p["icebreakers"]:
-                st.markdown(p["icebreakers"])
-                st.caption(f"Written {p['icebreakers_on']}")
-            else:
-                st.caption("No ice breakers yet. Press ▶ to write some (arrives in Step 5).")
-            if icebreaker_button(f"people_{pid}", "▶ Ice breakers"):
-                st.toast("Ice breakers come in Step 5.")
+            panels.icebreaker_panel(pid, f"people_{pid}")
 
     # Delete: behind a confirmation, because it cannot be undone.
     with st.popover("Delete this person", type="tertiary"):
-        st.write(f"Delete **{p['name']}** and everything stored about them (notes, history, facts)? "
+        st.write(f"Delete **{p['name']}** and everything stored about them (notes, history, facts, ice breakers and the public info found for them)? "
                  "This cannot be undone. To just hide them, use **Not a fit** instead.")
         st.button("Yes, delete", type="primary", on_click=delete, args=(pid, p["name"]))

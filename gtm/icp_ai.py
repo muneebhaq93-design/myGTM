@@ -11,17 +11,12 @@ dropped, and the usual profile check (profiles.problems) runs before you can sav
 import copy
 import json
 import re
-import shutil
-import subprocess
 
-from . import library, profiles
+from . import claude, library, profiles
 
-TIMEOUT = 240   # seconds
-LIMIT_WORDS = re.compile(r"usage limit|limit reached|rate limit|quota|too many requests|try again later", re.I)
-
-
-class ClaudeUnavailable(Exception):
-    """Plain message for the page: not installed, usage limit reached, or no usable answer."""
+# The shared Claude Code runner (gtm/claude.py). ClaudeUnavailable is kept here too, so
+# `icp_ai.ClaudeUnavailable` still works.
+ClaudeUnavailable = claude.ClaudeUnavailable
 
 
 def _menu(entries: dict) -> str:
@@ -187,17 +182,4 @@ def apply(profile: dict, filters: dict) -> dict:
 
 def fill_filters(goal: str, description: str) -> dict:
     """Ask Claude Code for the filters. Raises ClaudeUnavailable with a plain message."""
-    exe = shutil.which("claude")
-    if not exe:
-        raise ClaudeUnavailable("Claude Code is not installed on this computer, so fill the filters in by hand.")
-    try:
-        out = subprocess.run([exe, "-p", "--output-format", "text"], input=build_prompt(goal, description),
-                             capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT)
-    except subprocess.TimeoutExpired:
-        raise ClaudeUnavailable("Claude took too long. Try again later.")
-    reply = (out.stdout or "") + (out.stderr or "")
-    if LIMIT_WORDS.search(reply) and "{" not in (out.stdout or ""):
-        raise ClaudeUnavailable("Your Claude usage limit is reached. Try again later.")
-    if out.returncode != 0 and "{" not in (out.stdout or ""):
-        raise ClaudeUnavailable(f"Claude Code could not answer ({reply.strip()[:150]}). Try again later.")
-    return parse_reply(out.stdout)
+    return parse_reply(claude.ask(build_prompt(goal, description)))
