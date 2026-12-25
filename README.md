@@ -16,13 +16,26 @@ developers. Discovery is company-first; outreach is person-first.
 
 It never scrapes or fetches LinkedIn. You do every LinkedIn action yourself.
 
-## Quick start (Windows PowerShell)
+## Install
 
-```powershell
-python -m pip install -r requirements.txt
-python -m gtm import-csv data/seed_companies.csv
-streamlit run app.py
-```
+1. **Install Python 3.11 or newer** from [python.org](https://www.python.org/downloads/)
+   (on Windows, tick "Add Python to PATH").
+2. **Get the code**:
+   ```powershell
+   git clone https://github.com/muneebhaq93-design/myGTM.git my-gtm
+   cd my-gtm
+   ```
+3. **Install what it needs**:
+   ```powershell
+   python -m pip install -r requirements.txt
+   ```
+4. **Start it**:
+   ```powershell
+   streamlit run app.py
+   ```
+5. The **Setup** page opens and does the rest: it checks Claude Code, saves your free keys to
+   `.env` (Tavily recommended; SEC email and Companies House optional) and tests them. Then
+   **Define ICP** helps you say who you want to meet.
 
 ## Commands
 
@@ -37,6 +50,10 @@ python -m gtm people                 # people, newest first (shows each person's
 python -m gtm delete-person 12       # delete a person and everything about them
 python -m gtm export-csv             # people, for Google Sheets
 python -m gtm discover               # the engine: find companies, people and fresh signals
+python -m gtm discover --no-search   # the same, spending no Tavily credits
+python -m gtm remove-funds           # remove SEC Form D funds and property companies (asks first)
+python -m gtm add-daily              # up to 20 new people join Today (the "Find new people" button)
+python -m gtm check-keys             # test each free key in .env with one cheap call
 python -m gtm rescore                # score every company again with the active profile
 python -m gtm recheck-hiring         # remove job-ad signals whose job page is gone
 python -m gtm profiles               # saved ICP profiles (* = active)
@@ -46,8 +63,15 @@ python -m gtm new-profile "SEO for dentists" --goal service_provider
 python -m pytest -q                  # run tests
 ```
 
-Free keys (optional) go in `.env`: copy `.env.example` and fill in Tavily, Companies House
-and your SEC contact email. A missing key just skips that source.
+Free keys (optional) go in `.env`: the Setup page saves them for you, or copy `.env.example`
+and fill in Tavily, your SEC contact email and (only for UK targets) Companies House. A
+missing key just skips that source. Anything that may spend Tavily credits says so before it
+runs.
+
+## Credits
+
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available
+under the Open Database License (ODbL). My GTM reads it through the free Overpass API.
 
 ## Privacy (GDPR)
 

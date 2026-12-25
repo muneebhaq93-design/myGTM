@@ -5,12 +5,13 @@ Every control saves the moment you use it (no Save button). How that works:
 each widget has an on_change "callback", a small function Streamlit runs as soon as
 the value changes. The callback writes to the database; then the page redraws.
 """
+import time
 from datetime import date
 from html import escape
 
 import streamlit as st
 
-from gtm import db, queries
+from gtm import db, engine, profiles, queries
 from gtm.ui import apply_theme, card, icebreaker_button, page_header, stat_card, text, type_badge
 
 apply_theme()
@@ -143,6 +144,53 @@ def section(title: str, people: list[dict], empty: str) -> None:
         person_row(p, low_by_company.get(p["company_id"], []))
 
 
+# ---- "Find new people" ---------------------------------------------------------------------
+# Each press adds up to 20 NEW people, best score first. People found earlier come first
+# (no searches spent); only if there are not enough does the engine search (1-3 minutes).
+# Press it as often as you like. A place freed by "Not a fit" is never refilled.
+waiting = len(engine.waiting_people(conn))
+# The real count from your Tavily account (a free call, no search used). Asked again after
+# 5 minutes or after a press, not on every click.
+cached = st.session_state.get("tavily_status")
+if not cached or time.time() - cached["at"] > 300:
+    cached = {"at": time.time(), **engine.tavily_status(conn)}
+    st.session_state["tavily_status"] = cached
+left = cached["left"]
+source_note = "" if cached["from_account"] else " (My GTM's own count: your Tavily account could not be read)"
+go, info, free = st.columns([1.3, 3.4, 1.3], vertical_alignment="center")
+no_credits = free.toggle("No Tavily credits", key="find_free",
+                         help="Search only the free sources (no Tavily people, news, job ads or phrases).")
+spend = 0 if waiting >= 20 or no_credits else engine.may_spend()
+pressed = go.button("Find new people", type="primary", icon=":material/person_search:", width="stretch",
+                    disabled=not profiles.active_file())
+# Said BEFORE pressing: whether this press can spend Tavily credits.
+cost = ("Free: enough people are already found." if waiting >= 20 else
+        f"Only {waiting} found and waiting, so it will search. "
+        + (f"**This may spend up to {spend} Tavily credits.**" if spend else "No Tavily credits will be spent."))
+info.caption(f"Adds up to 20 new people, best first. {cost} "
+             f"Tavily this month: {engine.tavily_used_text(cached)} of {cached['limit']} used, "
+             f"{left} left for My GTM{source_note}.")
+if pressed:
+    with st.status("Finding new people…", expanded=True) as status:
+        if waiting < 20:
+            st.write(f"{waiting} found earlier. Searching for more; this can take a few minutes.")
+        result = engine.find_new_people(conn, tavily_on=not no_credits)
+        status.update(label=f"{len(result.people)} new people added to Today", state="complete")
+    st.session_state.pop("tavily_status", None)   # read the real count again after the press
+    st.session_state["last_find"] = {
+        "added": len(result.people), "from_waiting": result.from_waiting,
+        "tavily_used": result.run.tavily_used if result.run else 0,
+        "log": result.run.log if result.run else []}
+    st.rerun()
+found = st.session_state.get("last_find")
+if found:
+    searched = f", {found['added'] - found['from_waiting']} from a new search" if found["log"] else ""
+    st.success(f"{found['added']} new people added ({found['from_waiting']} already found{searched}). "
+               f"Tavily credits used: {found['tavily_used']}.")
+    if found["log"]:
+        with st.expander("What each source found"):
+            st.text("\n".join(found["log"]))
+
 # ---- Undo message after "Not a fit" ------------------------------------------------------
 last = st.session_state.get("last_not_fit")
 if last:
@@ -160,7 +208,7 @@ shown |= {p["id"] for p in due}
 earlier = [p for p in queries.earlier_not_sent(conn, today) if p["id"] not in shown]
 
 section("New today", new_today,
-        "Nobody new yet today. The daily 20 arrive once the engine is built (Step 4).")
+        "Nobody new yet today. Press **Find new people** above.")
 section("Follow-ups due", due, "No follow-ups due. Set a date on anyone you want to come back to.")
 if earlier:
     section("Earlier, still to contact", earlier, "")

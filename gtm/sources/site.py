@@ -25,7 +25,11 @@ COMMON_PATHS = {"about": "/about", "team": "/team", "careers": "/careers", "blog
 TECH = {"HubSpot": r"js\.hs-scripts\.com|hs-analytics|hubspot", "Salesforce": r"salesforce|pardot",
         "Marketo": r"marketo|munchkin", "Intercom": r"intercom", "Segment": r"cdn\.segment",
         "Webflow": r"webflow", "WordPress": r"wp-content", "Shopify": r"cdn\.shopify",
-        "Clay": r"clay\.com", "Apollo": r"apollo\.io", "Drift": r"drift\.com", "Stripe": r"js\.stripe\.com"}
+        "Clay": r"clay\.com", "Apollo": r"apollo\.io", "Drift": r"drift\.com", "Stripe": r"js\.stripe\.com",
+        # Common on small and local business sites (online booking, shops, chat, email):
+        "Calendly": r"assets\.calendly\.com", "WooCommerce": r"woocommerce", "Squarespace": r"static1?\.squarespace",
+        "Wix": r"wixstatic\.com|parastorage\.com", "Klaviyo": r"klaviyo", "Mailchimp": r"chimpstatic|list-manage\.com",
+        "Zendesk": r"zdassets\.com", "Tidio": r"tidio", "Google Tag Manager": r"googletagmanager\.com"}
 NAME = r"[A-Z][a-zà-ÿ'’-]+(?: [A-Z][a-zà-ÿ'’-]+){1,2}"
 
 

@@ -1,0 +1,256 @@
+# The signal library: every signal and every source My GTM can REALLY fetch, for any ICP.
+#
+# A profile ticks the ones it uses (Define ICP page, or "Fill the filters with Claude").
+# The engine and the score only use what is ticked in the active profile.
+#
+# Each SIGNAL has:
+#   name          what it is called on the pages
+#   description   plain words: what it means and where the date comes from
+#   sources       the sources (below) it comes from
+#   fetcher       the function in our code that gets it ("module:function"; a test checks it exists)
+#   fresh_days    default: how recent it must be to count
+#   points        default: points for a brand-new one (0-60)
+#   fits          business types it suits: startup, agency, local, ecommerce, other
+#
+# Each SOURCE has: name, description, key (the .env name it needs, or none), cost, fetcher,
+# fits, and the signals it gives.
+#
+# Only add an entry here when the fetcher exists and gives a real date from the source.
+# Ideas that are not built yet are never listed here (the Define ICP page shows Claude's
+# ideas greyed out as "idea, not available yet").
+#
+# The order of the signals matters: when two signals are worth the same, the one higher up wins.
+
+business_types:
+  startup: Startup / SaaS
+  agency: Agency / service business
+  local: Local business (clinic, shop, trade, restaurant)
+  ecommerce: Ecommerce / online shop
+  other: Other
+
+signals:
+  funding:
+    name: Raised funding
+    description: A funding round, dated by the news story, the SEC filing or the YC batch.
+    sources: [funding_rss, sec_form_d, yc]
+    fetcher: gtm.sources.funding:to_lead
+    fresh_days: 183
+    points: 60
+    fits: [startup]
+
+  hiring:
+    name: Hiring
+    description: An open job ad matching your hiring keywords on the company's own job board, dated by the board.
+    sources: [greenhouse, lever, ashby, hn_hiring]
+    fetcher: gtm.sources.ats:hiring_signals
+    fresh_days: 30
+    points: 55
+    fits: [startup, agency, ecommerce, other]
+
+  new_service:
+    name: New service, launch or partner badge
+    description: A dated blog post or news story about a launch, a new service or a partner badge.
+    sources: [company_pages, tavily]
+    fetcher: gtm.sources.site:blog_signals
+    fresh_days: 60
+    points: 35
+    fits: [startup, agency, ecommerce]
+
+  client_win:
+    name: Case study or client win
+    description: A dated case study, client win or new partnership on their blog or in the news.
+    sources: [company_pages, tavily]
+    fetcher: gtm.sources.site:blog_signals
+    fresh_days: 60
+    points: 35
+    fits: [agency, startup]
+
+  news:
+    name: News, interview or podcast
+    description: A dated news story that names the company (Tavily news search).
+    sources: [tavily]
+    fetcher: gtm.sources.tavily:news
+    fresh_days: 60
+    points: 25
+    fits: [startup, agency, local, ecommerce, other]
+
+  founder_posts:
+    name: Founder speaks or posts
+    description: A dated podcast, interview, webinar or keynote with the company (Tavily news search).
+    sources: [tavily]
+    fetcher: gtm.sources.tavily:news
+    fresh_days: 60
+    points: 30
+    fits: [startup, agency, other]
+
+  new_location:
+    name: New location or opening
+    description: >
+      A new branch, office, clinic or shop: an OpenStreetMap place with an opening or start date,
+      or a dated news story saying they opened or are opening one.
+    sources: [openstreetmap, tavily]
+    fetcher: gtm.sources.osm:opening_signal
+    fresh_days: 120
+    points: 45
+    fits: [local, ecommerce, agency, other]
+
+  incorporated:
+    name: Recently incorporated
+    description: A new UK company, dated by its incorporation date at Companies House.
+    sources: [companies_house]
+    fetcher: gtm.sources.companies_house:incorporated_signal
+    fresh_days: 183
+    points: 40
+    fits: [local, agency, startup, ecommerce, other]
+
+  director_change:
+    name: Director change
+    description: A director joined or left, dated by the Companies House officer record.
+    sources: [companies_house]
+    fetcher: gtm.sources.companies_house:officer_signals
+    fresh_days: 90
+    points: 35
+    fits: [local, agency, startup, ecommerce, other]
+
+  website_change:
+    name: Website or tech change
+    description: >
+      A new tool appeared on their website (e.g. online booking, a shop, chat, a CRM). We re-read
+      saved companies' home pages every 30 days; the date is the day we first saw the change.
+    sources: [company_pages]
+    fetcher: gtm.engine:check_websites
+    fresh_days: 45
+    points: 30
+    fits: [local, ecommerce, startup, agency, other]
+
+  job_ad_search:
+    name: Job ad found via search
+    description: >
+      A dated job ad matching your hiring keywords found by a web search, for companies without
+      a Greenhouse, Lever or Ashby board (Indeed, their own site...).
+    sources: [tavily]
+    fetcher: gtm.sources.tavily:job_ads
+    fresh_days: 30
+    points: 45
+    fits: [local, ecommerce, agency, other]
+    cost: 1 Tavily credit per company looked up (only when it has no job board)
+
+  web_mention:
+    name: Web mention of your phrase
+    description: >
+      A company's page says a phrase you choose (e.g. "now accepting new patients"). Tavily finds
+      the pages; the date is the page's publish date.
+    sources: [tavily]
+    fetcher: gtm.sources.tavily:mentions
+    fresh_days: 90
+    points: 40
+    fits: [local, ecommerce, agency, startup, other]
+    cost: 1 Tavily credit per phrase per run
+
+sources:
+  greenhouse:
+    name: Greenhouse job boards
+    description: Public job board JSON of every company we find (board names guessed from domain and name).
+    key: none
+    cost: free
+    fetcher: gtm.sources.ats:fetch_greenhouse
+    fits: [startup, agency, ecommerce, other]
+    signals: [hiring]
+  lever:
+    name: Lever job boards
+    description: Public job board JSON of every company we find.
+    key: none
+    cost: free
+    fetcher: gtm.sources.ats:fetch_lever
+    fits: [startup, agency, ecommerce, other]
+    signals: [hiring]
+  ashby:
+    name: Ashby job boards
+    description: Public job board JSON of every company we find.
+    key: none
+    cost: free
+    fetcher: gtm.sources.ats:fetch_ashby
+    fits: [startup, agency, ecommerce, other]
+    signals: [hiring]
+  funding_rss:
+    name: Funding news RSS (TechCrunch, tech.eu...)
+    description: Startup funding headlines from free RSS feeds (feeds are listed in config.yaml).
+    key: none
+    cost: free
+    fetcher: gtm.sources.funding:parse_feed
+    fits: [startup]
+    signals: [funding]
+  sec_form_d:
+    name: SEC Form D filings (US funding)
+    description: New US private fundraising filings from SEC EDGAR.
+    key: SEC_CONTACT_EMAIL
+    cost: free
+    fetcher: gtm.sources.sec:fetch
+    fits: [startup]
+    signals: [funding]
+  yc:
+    name: Y Combinator company list
+    description: Every YC company, with its batch and founders.
+    key: none
+    cost: free
+    fetcher: gtm.sources.yc:fetch
+    fits: [startup]
+    signals: [funding]
+  hn_hiring:
+    name: Hacker News "Who is hiring"
+    description: This month's Hacker News hiring thread (mostly tech startups).
+    key: none
+    cost: free
+    fetcher: gtm.sources.hn:fetch
+    fits: [startup]
+    signals: [hiring]
+  clay_partners:
+    name: Clay partner directory
+    description: Agencies listed as Clay partners.
+    key: none
+    cost: free
+    fetcher: gtm.sources.clay:fetch
+    fits: [agency]
+    signals: []
+  hubspot_partners:
+    name: HubSpot partner directory
+    description: Agencies listed as HubSpot solutions partners (found with Tavily site searches).
+    key: TAVILY_API_KEY
+    cost: up to 4 Tavily credits per run
+    fetcher: gtm.sources.hubspot:fetch
+    fits: [agency]
+    signals: []
+  companies_house:
+    name: UK Companies House
+    description: UK companies by name, their incorporation date and their directors.
+    key: COMPANIES_HOUSE_API_KEY
+    cost: free
+    fetcher: gtm.sources.companies_house:search
+    fits: [local, agency, startup, ecommerce, other]
+    signals: [incorporated, director_change]
+  openstreetmap:
+    name: OpenStreetMap (local businesses)
+    description: >
+      Shops, clinics, offices and trades on the free OpenStreetMap map (Overpass API, no key), by
+      the map tags of each kind of company and its countries.
+    key: none
+    cost: free
+    fetcher: gtm.sources.osm:fetch
+    fits: [local, ecommerce]
+    signals: [new_location]
+  tavily:
+    name: Tavily web search
+    description: LinkedIn search-result snippets for decision makers, dated news, job ads and your phrases.
+    key: TAVILY_API_KEY
+    cost: 1 credit per search (free plan 1,000 a month)
+    fetcher: gtm.sources.tavily:search
+    fits: [startup, agency, local, ecommerce, other]
+    signals: [news, founder_posts, new_service, client_win, new_location, job_ad_search, web_mention]
+  company_pages:
+    name: Company About / Team / Blog / Careers pages
+    description: The company's own website, for what they do, team, size, tools and dated blog posts.
+    key: none
+    cost: free
+    fetcher: gtm.sources.site:read
+    fits: [startup, agency, local, ecommerce, other]
+    signals: [new_service, client_win, website_change]

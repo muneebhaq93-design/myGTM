@@ -161,21 +161,79 @@ def cmd_people(args, conn, cfg):
 # ---- The engine (Step 4) ------------------------------------------------------------
 
 ENGINE_SOURCES = ["jobs", "funding_rss", "sec_form_d", "yc", "hn_hiring", "clay_partners",
-                  "hubspot_partners", "companies_house"]
+                  "hubspot_partners", "companies_house", "openstreetmap", "web_mention"]
 
 
 def cmd_discover(args, conn, cfg):
     """Find companies, decision makers and fresh signals for the active profile."""
     profile = profiles.active()
     print(f"Profile: {profile['name']}")
-    result = engine.run(conn, profile, only=args.source or None, cfg=cfg)
+    print(spend_warning(engine.may_spend(profile, cfg, tavily_on=not args.no_search), "discover --no-search"))
+    result = engine.run(conn, profile, only=args.source or None, cfg=cfg, tavily_on=not args.no_search)
     print("\n".join(result.log))
     print(f"Leads found: {result.found} · new companies: {result.new_companies} · "
           f"new people waiting for Today: {result.new_people} · new signals: {result.new_signals} · "
           f"did not fit: {result.not_fit} · closed job ads removed: {result.closed_jobs}")
-    lim = engine.limits(cfg)
-    print(f"Tavily credits used by this run: {result.tavily_used} · this month: "
-          f"{db.searches_used(conn, 'tavily')} of {lim['tavily_monthly']} (stops {lim['tavily_keep_spare']} early)")
+    print(f"Tavily credits used by this run: {result.tavily_used}")
+    print(engine.tavily_line(result.tavily_after or engine.tavily_status(conn, cfg=cfg)))   # read again at the end
+
+
+def spend_warning(credits: int, free_command: str) -> str:
+    """Said BEFORE anything runs, so a run never spends credits by surprise."""
+    if not credits:
+        return "This run spends no Tavily credits."
+    return (f"This run may spend up to {credits} Tavily credits (looking up people, news, job ads and your "
+            f"phrases). To spend none, use: python -m gtm {free_command}")
+
+
+def cmd_add_daily(args, conn, cfg):
+    """Find new people: up to 20 join Today, already-found ones first."""
+    if not profiles.active_file():
+        sys.exit("No ICP profile yet. Make one on the Define ICP page (streamlit run app.py).")
+    waiting = len(engine.waiting_people(conn))
+    if waiting >= args.limit or args.no_search:
+        print("This spends no Tavily credits (enough people are already found)." if not args.no_search
+              else "This spends no Tavily credits (--no-search: only people already found).")
+    else:
+        print(f"Only {waiting} people are waiting, so the engine will search for more. "
+              + spend_warning(engine.may_spend(cfg=cfg), "add-daily --no-search"))
+    result = engine.find_new_people(conn, limit=args.limit, search=not args.no_search, cfg=cfg)
+    print(f"{len(result.people)} new people on Today ({result.from_waiting} were already found, "
+          f"{len(result.people) - result.from_waiting} from a new search)")
+    for p in result.people:
+        print(f"  + {p['name']} ({p['role'] or '-'}) at {p['company']}  score {p['score']}")
+    if result.run:
+        print("\n".join(result.run.log))
+        print(f"Tavily credits used by this run: {result.run.tavily_used}")
+    print(engine.tavily_line(engine.tavily_status(conn, cfg=cfg)))   # read again from your account
+
+
+def cmd_remove_funds(args, conn, cfg):
+    """Remove SEC Form D companies that are funds, banks or property companies, with their people."""
+    found = engine.non_operating_companies(conn)
+    if not found:
+        print("No funds, banks or property companies found. Nothing removed.")
+        return
+    for c in found:
+        print(f"  - {c['name']} ({c['industry'] or 'no industry'}), {c['people']} people")
+    if not args.yes:
+        print(f"{len(found)} companies would be removed. Run again with --yes to remove them.")
+        return
+    import shutil
+    from .db import DB_PATH
+    backup = DB_PATH.with_name("pipeline-backup-before-remove-funds.db")
+    shutil.copy(DB_PATH, backup)
+    for c in found:
+        db.delete_company(conn, c["id"])
+    print(f"Removed {len(found)} companies and their people. A backup is in {backup}")
+
+
+def cmd_check_keys(args, conn, cfg):
+    """Test each free key with one cheap call (no Tavily search is used)."""
+    from . import keys
+    marks = {"ok": "OK     ", "missing": "MISSING", "failed": "FAILED "}
+    for name, status, message in keys.check_all(conn=conn):
+        print(f"  {marks[status]} {name:<18} {message}")
 
 
 def cmd_rescore(args, conn, cfg):
@@ -263,7 +321,15 @@ def main(argv=None):
     ds = sub.add_parser("discover", help="Find new companies, people and signals (the engine)")
     ds.add_argument("--source", action="append", choices=ENGINE_SOURCES,
                     help="Only this source (repeat for several)")
+    ds.add_argument("--no-search", action="store_true",
+                    help="Spend no Tavily credits (no Tavily people, news, job ads, phrases or HubSpot pages)")
     sub.add_parser("rescore", help="Score every company again with the active profile")
+    ad = sub.add_parser("add-daily", help='Find new people: up to 20 join Today (the "Find new people" button)')
+    ad.add_argument("--limit", type=int, default=20)
+    ad.add_argument("--no-search", action="store_true", help="Only use people already found (no searching)")
+    sub.add_parser("check-keys", help="Test each free key in .env with one cheap call")
+    rf = sub.add_parser("remove-funds", help="Remove SEC Form D funds, banks and property companies (asks first)")
+    rf.add_argument("--yes", action="store_true", help="Really remove them (a backup is made first)")
     sub.add_parser("recheck-hiring", help="Remove job-ad signals whose job page is gone")
     sub.add_parser("profiles", help="List saved ICP profiles (* = active)")
     u = sub.add_parser("use-profile", help="Choose the active ICP profile"); u.add_argument("file")
@@ -278,7 +344,8 @@ def main(argv=None):
         "import-csv": cmd_import_csv, "export-csv": cmd_export_csv,
         "add-company": cmd_add_company, "add-person": cmd_add_person,
         "delete-person": cmd_delete_person, "list": cmd_list, "people": cmd_people,
-        "discover": cmd_discover, "rescore": cmd_rescore, "recheck-hiring": cmd_recheck_hiring,
+        "discover": cmd_discover, "remove-funds": cmd_remove_funds, "rescore": cmd_rescore, "add-daily": cmd_add_daily,
+        "check-keys": cmd_check_keys, "recheck-hiring": cmd_recheck_hiring,
         "profiles": cmd_profiles, "use-profile": cmd_use_profile, "show-profile": cmd_show_profile,
         "new-profile": cmd_new_profile,
     }[args.cmd](args, conn, cfg)

@@ -1,0 +1,225 @@
+Claude's real answer to: service_provider, "UK dental clinics with 5-20 staff" (2026-12-25)
+{
+ "company_types": [
+  {
+   "key": "dental_clinic",
+   "label": "Dental clinic",
+   "person_label": "Practice owner",
+   "business_type": "local",
+   "keywords": [
+    "dental",
+    "dentist",
+    "dental practice",
+    "dental clinic",
+    "orthodontics",
+    "cosmetic dentistry",
+    "teeth whitening",
+    "dental implants",
+    "invisalign",
+    "hygienist",
+    "private dentistry",
+    "NHS dentist"
+   ],
+   "regions": [
+    "UK"
+   ],
+   "headcount_min": 5,
+   "headcount_max": 20,
+   "include_unknown_size": true,
+   "funding_stages": [
+    "bootstrapped",
+    "pre_seed",
+    "seed",
+    "series_a",
+    "series_b",
+    "series_c_plus",
+    "funded_other",
+    "unknown"
+   ],
+   "raised_within_months": null,
+   "hiring_now": false,
+   "founded_from": null,
+   "founded_to": null,
+   "tech_stack": [],
+   "osm_tags": [
+    "amenity=dentist",
+    "healthcare=dentist"
+   ]
+  }
+ ],
+ "seniority": [
+  "owner",
+  "founder",
+  "director",
+  "manager"
+ ],
+ "functions": [
+  "operations",
+  "marketing"
+ ],
+ "hiring_keywords": [
+  "dental nurse",
+  "receptionist",
+  "treatment coordinator",
+  "practice manager",
+  "associate dentist",
+  "hygienist",
+  "marketing"
+ ],
+ "exclusions": [
+  "dental supplies",
+  "dental laboratory",
+  "dental lab",
+  "wholesale",
+  "dental software",
+  "recruitment agency"
+ ],
+ "signals": [
+  {
+   "key": "new_location",
+   "use": true,
+   "reason": "A new clinic opening needs a website, SEO and marketing"
+  },
+  {
+   "key": "website_change",
+   "use": true,
+   "reason": "Adding online booking or a new site shows they are investing in digital"
+  },
+  {
+   "key": "incorporated",
+   "use": true,
+   "reason": "Newly set-up practices need marketing and a web presence"
+  },
+  {
+   "key": "director_change",
+   "use": true,
+   "reason": "A new owner or partner often brings new marketing plans"
+  },
+  {
+   "key": "web_mention",
+   "use": true,
+   "reason": "Phrases like 'now accepting new patients' show they are trying to grow"
+  },
+  {
+   "key": "job_ad_search",
+   "use": true,
+   "reason": "Clinics post jobs on Indeed or their own site, not on ATS boards"
+  },
+  {
+   "key": "news",
+   "use": true,
+   "reason": "Local news on awards or openings is a good conversation starter"
+  },
+  {
+   "key": "hiring",
+   "use": false,
+   "reason": "Dental clinics rarely use Greenhouse, Lever or Ashby"
+  },
+  {
+   "key": "new_service",
+   "use": false,
+   "reason": "Clinics seldom publish dated launch posts; web_mention covers new treatments"
+  },
+  {
+   "key": "client_win",
+   "use": false,
+   "reason": "Clinics don't publish case studies or client wins"
+  },
+  {
+   "key": "founder_posts",
+   "use": false,
+   "reason": "Small clinic owners rarely do podcasts or keynotes"
+  },
+  {
+   "key": "funding",
+   "use": false,
+   "reason": "Local clinics don't raise startup funding"
+  }
+ ],
+ "sources": [
+  {
+   "key": "openstreetmap",
+   "use": true,
+   "reason": "Best free way to list UK dental clinics by map tag"
+  },
+  {
+   "key": "companies_house",
+   "use": true,
+   "reason": "UK incorporation dates and directors for each practice"
+  },
+  {
+   "key": "company_pages",
+   "use": true,
+   "reason": "Clinic sites show team size, services and booking tools"
+  },
+  {
+   "key": "tavily",
+   "use": true,
+   "reason": "Finds owner snippets, local news, job ads and your phrases"
+  },
+  {
+   "key": "greenhouse",
+   "use": false,
+   "reason": "Clinics don't use this job board"
+  },
+  {
+   "key": "lever",
+   "use": false,
+   "reason": "Clinics don't use this job board"
+  },
+  {
+   "key": "ashby",
+   "use": false,
+   "reason": "Clinics don't use this job board"
+  },
+  {
+   "key": "funding_rss",
+   "use": false,
+   "reason": "Only covers startup funding"
+  },
+  {
+   "key": "sec_form_d",
+   "use": false,
+   "reason": "US startup fundraising only"
+  },
+  {
+   "key": "yc",
+   "use": false,
+   "reason": "Only lists startups"
+  },
+  {
+   "key": "hn_hiring",
+   "use": false,
+   "reason": "Only tech startups post there"
+  },
+  {
+   "key": "clay_partners",
+   "use": false,
+   "reason": "Only lists agencies"
+  },
+  {
+   "key": "hubspot_partners",
+   "use": false,
+   "reason": "Only lists agencies"
+  }
+ ],
+ "web_phrases": [
+  "now accepting new patients",
+  "new patients welcome",
+  "book online"
+ ],
+ "ideas": [
+  {
+   "name": "CQC registration",
+   "reason": "New Care Quality Commission dental registrations are dated and public, so they catch new practices"
+  },
+  {
+   "name": "Google review growth",
+   "reason": "Practices with few or falling reviews may need marketing help"
+  },
+  {
+   "name": "Practice sale or acquisition",
+   "reason": "A new owner often rebrands and redoes the website"
+  }
+ ]
+}

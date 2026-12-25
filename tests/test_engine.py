@@ -97,13 +97,21 @@ def test_tavily_stops_before_the_free_limit(tmp_path, monkeypatch):
 
 
 class FakeBoards:
-    """A pretend internet: only Acme Growth has an Ashby board; everything else is 404."""
+    """A pretend internet: Acme Growth has an Ashby board whose jobs name "Acme Growth";
+    a Lever board called "acme-growth" belongs to someone else; everything else is 404."""
     def get(self, url, **kw):
-        ok = url.endswith("/job-board/acmegrowth")
-        data = {"jobs": [{"title": "RevOps Manager", "jobUrl": "https://jobs.ashbyhq.com/acmegrowth/1",
-                          "publishedAt": "2026-12-20T09:00:00Z"},
-                         {"title": "Designer", "jobUrl": "https://jobs.ashbyhq.com/acmegrowth/2",
-                          "publishedAt": "2026-12-20T09:00:00Z"}]}
+        if url.endswith("/job-board/acmegrowth"):
+            data = {"jobs": [{"title": "RevOps Manager", "jobUrl": "https://jobs.ashbyhq.com/acmegrowth/1",
+                              "publishedAt": "2026-12-20T09:00:00Z",
+                              "descriptionPlain": "At Acme Growth we build outbound for B2B teams."},
+                             {"title": "Designer", "jobUrl": "https://jobs.ashbyhq.com/acmegrowth/2",
+                              "publishedAt": "2026-12-20T09:00:00Z", "descriptionPlain": "Design role."}]}
+        elif "postings/acme-growth" in url:    # same name, different company
+            data = [{"text": "RevOps Manager", "hostedUrl": "https://jobs.lever.co/acme-growth/1",
+                     "createdAt": 1766217600000, "descriptionPlain": "Acme Grow Farms Inc. needs a farm manager."}]
+        else:
+            data = None
+        ok = data is not None
 
         class R:
             status_code = 200 if ok else 404
@@ -118,8 +126,22 @@ class FakeBoards:
 def test_board_names_are_guessed_from_domain_and_name():
     from gtm.sources import ats
     assert ats.slug_guesses("Acme Growth Ltd", "https://www.acmegrowth.co.uk/about") == ["acmegrowth", "acme-growth"]
-    found = ats.find_boards("Acme Growth", "acmegrowth.co.uk", FakeBoards())
+    rejected = []
+    found = ats.find_boards("Acme Growth", "acmegrowth.co.uk", FakeBoards(), rejected=rejected)
     assert [(board, len(jobs)) for board, jobs in found] == [(("ashby", "acmegrowth"), 2)]
+    assert rejected == [("lever", "acme-growth")]                 # its jobs never name Acme Growth
+    # A board linked from their own website is kept even if the jobs do not name them.
+    assert ats.find_boards("Other Name", "", FakeBoards(), trusted=[("lever", "acme-growth")])[0][0] ==         ("lever", "acme-growth")
+
+
+def test_board_matches_by_name_or_website():
+    from gtm.sources import ats
+    job = lambda **kw: ats.Job("x", "t", "", "https://jobs.example/1", "2026-12-20", "ashby", **kw)
+    assert ats.board_matches("Bluefinch Partners, Inc.", None, [], board_name="Bluefinch Partners")          # Greenhouse board name
+    assert ats.board_matches("Quillmark", None, [job(description="Join Quillmark as our first AE")])
+    assert ats.board_matches("Acme", "https://acme.io", [job(description="Apply at www.acme.io/careers")])
+    assert not ats.board_matches("Acme", "https://acme.io", [job(description="Acmeville Bakery is hiring")])
+    assert not ats.board_matches("Acme", "https://acme.io", [])                             # nothing to check
 
 
 def test_every_saved_company_gets_its_job_board_checked(tmp_path):
@@ -135,3 +157,17 @@ def test_every_saved_company_gets_its_job_board_checked(tmp_path):
     assert titles == ["Hiring RevOps Manager"]                     # only jobs matching your hiring keywords
     assert conn.execute("SELECT value FROM facts WHERE field = 'job_board'").fetchone()[0] == "ashby:acmegrowth"
     assert "1 have a board, 1 new hiring signals" in out.log[-1]
+
+
+def test_a_saved_board_that_is_not_theirs_is_removed(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    cid = db.upsert_company(conn, "Acme Growth", website="https://acmegrowth.co.uk", company_type="agency",
+                            country="UK", headcount="12")
+    db.add_fact(conn, cid, "job_board", "lever:acme-growth", "https://jobs.lever.co/acme-growth")   # an old guess
+    p = profile()
+    p["sources"].update({"greenhouse": True, "lever": True, "ashby": True})
+    engine.rescore(conn, p, TODAY)
+    out = engine.Run()
+    engine.check_boards(conn, FakeBoards(), p, TODAY, out)
+    boards = [r[0] for r in conn.execute("SELECT value FROM facts WHERE field = 'job_board'")]
+    assert boards == ["ashby:acmegrowth"] and "1 wrong boards removed" in out.log[-1]

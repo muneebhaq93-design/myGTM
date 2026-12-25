@@ -59,7 +59,15 @@ COUNTRY_ALIASES = [
 # Region names that stand for several countries.
 REGION_GROUPS = {
     "Nordics": ["Sweden", "Norway", "Denmark", "Finland", "Iceland"],
+    "DACH": ["Germany", "Austria", "Switzerland"],
+    "Benelux": ["Belgium", "Netherlands", "Luxembourg"],
+    "GCC": ["UAE", "United Arab Emirates", "Saudi Arabia", "Qatar", "Kuwait", "Bahrain", "Oman"],
 }
+# Countries and regions offered on the Define ICP page (you can also type any other).
+COMMON_REGIONS = ["US", "Canada", "UK", "Ireland", "Nordics", "DACH", "Benelux", "Germany", "France",
+                  "Netherlands", "Spain", "Italy", "Sweden", "Norway", "Denmark", "Finland", "Poland",
+                  "UAE", "Saudi Arabia", "GCC", "India", "Singapore", "Australia", "New Zealand",
+                  "Brazil", "Mexico", "South Africa"]
 
 
 def country_aliases(country: str) -> list[str]:
@@ -72,6 +80,29 @@ def country_aliases(country: str) -> list[str]:
         if country.strip().lower() in (n.lower() for n in names):
             return names
     return [country.strip()]
+
+
+# Two-letter country codes (ISO 3166), used to ask OpenStreetMap for one country's places.
+ISO_CODES = {
+    "US": "US", "Canada": "CA", "UK": "GB", "Ireland": "IE", "Netherlands": "NL", "UAE": "AE",
+    "Germany": "DE", "Austria": "AT", "Switzerland": "CH", "Belgium": "BE", "Luxembourg": "LU",
+    "France": "FR", "Spain": "ES", "Portugal": "PT", "Italy": "IT", "Poland": "PL",
+    "Sweden": "SE", "Norway": "NO", "Denmark": "DK", "Finland": "FI", "Iceland": "IS",
+    "Saudi Arabia": "SA", "Qatar": "QA", "Kuwait": "KW", "Bahrain": "BH", "Oman": "OM",
+    "India": "IN", "Singapore": "SG", "Australia": "AU", "New Zealand": "NZ", "Brazil": "BR",
+    "Mexico": "MX", "South Africa": "ZA",
+}
+
+
+def iso_codes(region: str) -> list[tuple[str, str]]:
+    """'UK' -> [('UK', 'GB')]; 'Nordics' -> [('Sweden', 'SE'), ('Norway', 'NO'), ...].
+    A country we have no code for gives []."""
+    out = []
+    for country in country_aliases(region):
+        for name, code in ISO_CODES.items():
+            if any(a.lower() == name.lower() for a in country_aliases(country)) and (name, code) not in out:
+                out.append((name, code))
+    return out
 
 
 def mentions_region(text: str | None, regions: list[str]) -> str | None:

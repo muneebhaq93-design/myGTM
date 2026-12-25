@@ -17,7 +17,27 @@ no approval step. You send connection requests yourself, by hand, on LinkedIn. T
 streamlit run app.py
 ```
 
-Your browser opens on the **Today** page. The menu on the left switches pages.
+Your browser opens on the **Today** page. The very first time it opens on **Setup**, then
+**Define ICP**, so you can get ready and say who you want to meet. The menu on the left
+switches pages. The menu also shows "Map data © OpenStreetMap contributors", because some
+companies come from the free OpenStreetMap map.
+
+## Setup
+
+The first page a new user sees, and always in the menu. Everything on it is free.
+
+1. **Claude Code**: checks that it is installed **and signed in** (it only reads whether you
+   are signed in and your plan, never your email). If not, it shows the download link, the
+   install command for Windows or Mac, and `claude auth login` to sign in.
+2. **Free keys**: paste your **Tavily** key (with a "get a free key" link), and optionally
+   your **SEC contact email** (for US funding filings) and a **Companies House** key (only
+   for UK targets). **Save keys** writes them into the `.env` file in the My GTM folder; it
+   keeps the comments in it, and an empty box keeps the key already saved. Keys are never
+   shown on the page, only "A key is saved".
+3. **Test**: the same checks as `python -m gtm check-keys`, with a green tick for each that
+   works.
+
+When no ICP profile exists yet, a **Go to Define ICP** button takes you to the next step.
 
 ## The words it uses
 
@@ -38,6 +58,14 @@ Your browser opens on the **Today** page. The menu on the left switches pages.
 ## Today
 
 The page you will use every day.
+
+**Find new people** (the blue button at the top): each press adds up to **20 new people**,
+best score first. People the engine already found come first, which costs nothing. Only when
+fewer than 20 are waiting does it search the free sources for more (that can take a few
+minutes). Next to the button you see how many are waiting and how many free Tavily searches
+are left this month; afterwards it says how many Tavily credits that press used. Press it as
+often as you like. Marking someone "Not a fit" never brings in a replacement: only new people
+are ever added.
 
 1. **The numbers at the top**: people added today, everyone on your list, requests you have
    sent, people who have not accepted yet (Waiting for reply), and people you are talking to.
@@ -130,6 +158,9 @@ Every profile uses the same standard filters, like a Sales Navigator search:
   - funding stages: bootstrapped, pre-seed, seed, Series A, Series B, Series C or later, funded
     (round unknown), unknown
   - raised in the last X months, hiring now, founded between two years, tech stack
+  - **business type**: startup/SaaS, agency/service business, local business, ecommerce or
+    other. It decides which signals and sources "suit" this kind of company
+  - **OpenStreetMap tags** (local businesses only), e.g. `amenity=dentist` or `shop=bakery`
   The first type gets a purple badge, the second blue, and so on.
 - **People** (seniority and function): who counts as a decision maker. Owners, founders and
   C-level always count if you chose them; VP, Head, Director and Manager only in the functions
@@ -137,8 +168,38 @@ Every profile uses the same standard filters, like a Sales Navigator search:
 - **Hiring keywords**: job ads with these words count as a hiring signal.
 - **Exclusions**: words that rule a company out.
 - **Signals**: which reasons to reach out count, how recent they must be, and how many points
-  they are worth. A brand-new signal scores more than an old one.
+  they are worth. A brand-new signal scores more than an old one. They come from the
+  **signal library** (below).
+- **Web mention phrases**: words a company's own website would say, for the "web mention"
+  signal (for example "now accepting new patients").
 - **Sources**: which free sources the search may use.
+
+### The signal library
+
+`gtm/signal_library.yaml` lists every signal and every source My GTM can **really** fetch,
+for any kind of business. For each one it says what it is, where it comes from, which part of
+the code fetches it, how fresh it must be and how many points it is worth by default, what it
+costs, and which business types it suits. Nothing goes in the library unless the code can
+fetch it with a real date. The engine and the score use **only** what your profile ticks: a
+signal that is off is never fetched and never costs a search.
+
+| Signal | Where it comes from | Suits |
+|---|---|---|
+| Raised funding | funding news, SEC filings, YC batch | startups |
+| Hiring | Greenhouse / Lever / Ashby boards, Hacker News | startups, agencies, ecommerce |
+| New service, launch or partner badge | their blog, news | startups, agencies, ecommerce |
+| Case study or client win | their blog, news | agencies, startups |
+| News, interview or podcast | news (Tavily) | everyone |
+| Founder speaks or posts | podcasts, interviews (Tavily) | startups, agencies |
+| **New location or opening** | OpenStreetMap opening dates, news ("opens new clinic") | local, ecommerce |
+| **Recently incorporated** | Companies House incorporation date | UK companies |
+| **Director change** | Companies House officer records | UK companies |
+| **Website or tech change** | their home page, re-read every 30 days: a new tool (booking, shop, chat) appeared | local, ecommerce, anyone |
+| **Job ad found via search** | Tavily search (Indeed, their own site): for companies with no job board. 1 credit per company | local, ecommerce, agencies |
+| **Web mention of your phrase** | Tavily finds pages that say your phrase; dated by the page. 1 credit per phrase per run | everyone |
+
+"Website or tech change" is the one signal not dated by the source: it is dated the day we
+first saw the new tool, and its detail says when we last looked and it was not there.
 
 The example that comes with My GTM is a job seeker's: owners of GTM, outbound, Clay and B2B
 marketing agencies with 5-30 people in the US, UK, Ireland, the Netherlands, the Nordics
@@ -146,8 +207,7 @@ marketing agencies with 5-30 people in the US, UK, Ireland, the Netherlands, the
 bootstrapped). Its freshness rules: hiring within 30 days, funding within 6 months, everything
 else within 60 days.
 
-For now you manage profiles from the terminal. A **Define ICP** page with the same filters
-comes next (Part C):
+Edit profiles on the **Define ICP** page (below), or from the terminal:
 
 ```powershell
 python -m gtm profiles                  # your profiles; * marks the active one
@@ -159,11 +219,55 @@ python -m gtm use-profile seo-for-dentists.yaml
 You can also open a profile file in any text editor. `show-profile` tells you in plain words
 if something is wrong (for example "Add at least one company type").
 
+## Define ICP
+
+The page where you say who you want to meet. It works the same for everyone, whatever the goal.
+
+1. **Profile**: pick one of your saved profiles to edit, or **＋ New profile**. For a new one,
+   pick a goal preset (Job seeker, Service provider, Writer/creator, or Custom to start from
+   scratch). The preset only sets the usual signals, seniority and functions.
+2. **Describe your ICP in plain English** and press **Fill the filters with Claude**. Claude
+   Code (on your own plan, no API key) turns it into the filters below. It also **ranks every
+   signal and source in the library** for your ICP, best first, with a one-line reason each,
+   and ticks the ones that suit it. For "UK dental clinics with 5-20 staff" it ticks new
+   location, website change, incorporated, director change and web mention, uses
+   OpenStreetMap and Companies House, and unticks job boards, funding and partner directories.
+   Claude may also suggest signals we cannot fetch yet: they are shown greyed out as **idea, not
+   available yet** and are never used. Nothing is saved yet. If your Claude usage limit is
+   reached it says "try again later"; you can always fill everything in by hand.
+3. **Company filters**, one card per kind of company: keywords, countries/regions, headcount
+   (quick-pick ranges, or exact numbers), include unknown size, funding stage, raised in the
+   last X months, hiring now, founded years, tech stack. **Add another kind of company** for a
+   second group (for example agencies and SaaS).
+4. **Person filters**: seniority and function, the job ads that count as a hiring signal, and
+   words that rule a company out.
+5. **Signals and sources**: two tables in Claude's order (or the library's). Tick **Use** to
+   switch one on or off, and change how many days a signal stays fresh and its points. **Why**
+   is Claude's reason (or what it is), **Suits** shows a ✓ when it suits one of your business
+   types, **Needs** says which key it needs (and if it is missing from `.env`), and **Cost**
+   says what it costs. The web mention phrases are under the signals, with their cost
+   (each phrase is 1 Tavily credit per run).
+6. **Save** (the warnings above it say what is still missing) and, ticked by default, make it
+   the active profile.
+
+## Checking your keys
+
+```powershell
+python -m gtm check-keys
+```
+
+Tests each free key in `.env` with one cheap call (no Tavily search is used) and checks that
+Claude Code is installed and signed in. Each line says OK, MISSING (with where to get the key) or FAILED.
+The SEC line shows the exact address it calls:
+`https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=D&company=&dateb=&owner=include&count=10&output=atom`
+(the SEC only accepts a list size of 10, 20, ... 100 or 500; asking for 1 gets "400 Invalid count").
+
 ## The engine (finding new people)
 
 ```powershell
 python -m gtm discover                      # every source that is on in your profile
 python -m gtm discover --source clay_partners   # just one source
+python -m gtm add-daily                     # the same as the "Find new people" button
 ```
 
 Each run reads free sources, keeps what fits your active profile, and scores it. It takes one
@@ -177,11 +281,12 @@ or two minutes and prints what each source gave.
 | Clay partner directory | agencies that build on Clay, with website and country |
 | Funding news (TechCrunch, tech.eu feeds) | companies that just raised, with the date |
 | Hacker News "Who is hiring" | this month's job ads that match your hiring keywords |
-| Greenhouse, Lever, Ashby job boards | open jobs with the day they were posted, for **every** company found or saved: the board its careers page links to, or the one its domain or name suggests (acme.com -> "acme"). Known boards are read every run; companies without one are tried again every 30 days |
+| Greenhouse, Lever, Ashby job boards | open jobs with the day they were posted, for **every** company found or saved: the board its careers page links to, or the one its domain or name suggests (acme.com -> "acme"). A **guessed** board is kept only if it names the company: Greenhouse gives the board's company name, and on Lever and Ashby the job texts must say the company's name or website. Otherwise it is someone else's board with the same name and is dropped (a saved one is removed). Known boards are read every run; companies without one are tried again every 30 days |
 | Company websites | what they do, founded year, team size, tools they use, team page names, dated blog posts, their job board |
-| SEC Form D (needs your email in `.env`) | US companies that just raised, with their executive officers |
-| UK Companies House (free key) | UK companies and their current directors |
-| Tavily (free key, 1,000 searches a month) | decision makers from **LinkedIn search-result snippets** (we read the search result text; LinkedIn itself is never opened), dated news, HubSpot partner pages |
+| SEC Form D (needs your email in `.env`) | US companies that just raised, with their executive officers. Only operating companies: pooled investment funds, banks, insurers, investment firms and real estate filings are skipped (by the filing's industry group, a filled-in fund type, or a name like "Elm Street Properties LLC"). `python -m gtm remove-funds` finds any already saved and removes them with their people (it asks first, and makes a backup) |
+| UK Companies House (free key) | UK companies, their incorporation date, current directors and director changes. UK companies found elsewhere (e.g. on the map) are looked up by name |
+| OpenStreetMap (free, no key) | local businesses (clinics, shops, offices, trades) in your countries, by their map tags, with website and address. Each run asks for the next slice of the alphabet, so over the month it covers every country |
+| Tavily (free key, 1,000 searches a month) | decision makers from **LinkedIn search-result snippets** (we read the search result text; LinkedIn itself is never opened), dated news, job ads, pages that say your phrases, HubSpot partner pages |
 
 A missing key only skips that source, with a message saying which key to add. Copy
 `.env.example` to `.env` and fill in what you have. `.env` is never put on GitHub.
@@ -203,13 +308,36 @@ A missing key only skips that source, with a message saying which key to add. Co
   again if its date looks doubtful), +5 for each other fresh signal (up to two). A company that
   does not fit scores 0.
 - **Why now** is the best fresh signal, with its source link.
-- **Free searches are counted.** Each run spends at most 25 Tavily searches (HubSpot pages,
-  people, news together) and says how many it used; it stops 50 short of the monthly 1,000.
+- **Credits are said before they are spent.** `discover`, `add-daily` and the **Find new people**
+  button say up front whether they may spend Tavily credits (and up to how many). Use
+  `python -m gtm discover --no-search`, `add-daily --no-search` or the **No Tavily credits**
+  switch on Today to spend none. Even a run of one source (`--source sec_form_d`) looks up
+  people and news for the new companies it finds, so it can spend credits unless you add
+  `--no-search`.
+- **One cap for everything.** Every Tavily use (people, news, job ads, your phrases, HubSpot
+  pages) goes through one function that refuses the search once the run has spent its 25.
+- **Tavily's own count lags behind.** A search can take a while to show in your Tavily account
+  and on its dashboard. So each search records the credits Tavily says it charged, and until the
+  account catches up My GTM shows both: "52 + 10 this session = 62". The account is read again
+  at the end of every run.
+- **Free searches are counted, with your real Tavily number.** The Today page, `discover`,
+  `add-daily` and `check-keys` all read the count from your Tavily account (a free call that
+  uses no search), so it matches your Tavily dashboard even if you use the same key elsewhere.
+  If the account cannot be read, the page says it is showing My GTM's own count. Each run spends
+  at most 25 searches (HubSpot pages, people, news, job ads, phrases together), says how many
+  credits it used, and stops 50 short of your monthly limit.
 - **Fair turns.** Each run looks closely at up to 15 new companies, shared between your company
   types, so thousands of startups never crowd out the agencies. The rest wait for the next run.
 
-New people **wait** until they get a place on Today (the "Find new people" button comes in
-Part C). The People page tells you how many are waiting.
+New people **wait** until **Find new people** gives them a place on Today. The People page
+tells you how many are waiting.
+
+## Tests
+
+`python -m pytest -q` runs every test. The tests can never spend anything: before each test,
+`tests/conftest.py` hides your `.env` and API keys, blocks the internet (any real web request
+fails at once) and blocks Claude. They never touch your database either: each test uses a
+temporary one.
 
 ## Your data and privacy
 

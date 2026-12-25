@@ -1,10 +1,12 @@
 """UK Companies House (free API key in .env as COMPANIES_HOUSE_API_KEY).
 
-  search(words)      active UK companies whose name matches, with their founding date
-  directors(number)  the company's current directors (names as "SURNAME, First")
+  search(words)      active UK companies whose name matches, with their founding date and an
+                     "incorporated" signal dated by Companies House
+  officers(number)   the current directors (names as "SURNAME, First") and "director change"
+                     signals (a director appointed or resigned, dated by the officer record)
 
 Only used when one of your company types targets the UK (or anywhere)."""
-from . import Lead, Person, SkipSource, web
+from . import Lead, Person, Signal, SkipSource, web
 from .. import env
 
 API = "https://api.company-information.service.gov.uk"
@@ -31,9 +33,18 @@ def parse_search(data: dict) -> list[Lead]:
             country=f"{c.get('address_snippet') or ''}, UK".strip(", "),
             what_they_do=c.get("description") or "",
             founded_year=int(created[:4]) if created[:4].isdigit() else None,
+            signals=[s for s in [incorporated_signal(created, number)] if s],
             extra={"company_number": number},
         ))
     return leads
+
+
+def incorporated_signal(created: str, number: str) -> Signal | None:
+    """'2026-10-02' -> an "incorporated" signal dated by Companies House (an official record)."""
+    if len(created or "") < 10:
+        return None   # no real date = no signal
+    return Signal("incorporated", f"Incorporated on {created[:10]}", PUBLIC_URL.format(number=number),
+                  created[:10], confidence="high")
 
 
 def search(http, words: str, limit: int = 20) -> list[Lead]:
@@ -55,6 +66,31 @@ def parse_officers(data: dict, number: str) -> list[Person]:
     return people
 
 
-def directors(http, number: str) -> list[Person]:
+def officer_signals(data: dict, number: str) -> list[Signal]:
+    """A director appointed or resigned, dated by the officer record itself."""
+    out = []
+    url = PUBLIC_URL.format(number=number) + "/officers"
+    for o in data.get("items", []):
+        if o.get("officer_role") != "director":
+            continue
+        surname, _, first = (o.get("name") or "").partition(",")
+        name = f"{first.strip()} {surname.strip()}".strip().title()
+        if o.get("resigned_on"):
+            out.append(Signal("director_change", f"Director left: {name}", url, o["resigned_on"][:10], confidence="high"))
+        elif o.get("appointed_on"):
+            out.append(Signal("director_change", f"New director: {name}", url, o["appointed_on"][:10],
+                              confidence="high"))
+    return out
+
+
+def officers(http, number: str) -> tuple[list[Person], list[Signal]]:
+    """The current directors and the director-change signals (one call)."""
     r = web.get(http, f"{API}/company/{number}/officers", auth=_auth())
-    return parse_officers(r.json(), number) if r.ok else []
+    if not r.ok:
+        return [], []
+    data = r.json()
+    return parse_officers(data, number), officer_signals(data, number)
+
+
+def directors(http, number: str) -> list[Person]:
+    return officers(http, number)[0]

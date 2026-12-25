@@ -33,7 +33,10 @@ def fetch(http, conn, profile: dict, limits: dict, max_searches: int = 4) -> lis
             if done >= max_searches:
                 return leads
             words = " ".join(t["keywords"][:2])
-            results = tavily.find(http, conn, f"site:{DIRECTORY} {words} {region}".strip(), limits)
+            try:
+                results = tavily.find(http, conn, f"site:{DIRECTORY} {words} {region}".strip(), limits)
+            except tavily.OutOfSearches:
+                return leads   # the run's Tavily cap is reached: keep what we have
             done += 1
             leads += parse_results(results, region)
     return leads

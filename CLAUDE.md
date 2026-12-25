@@ -26,6 +26,9 @@ enriched fact keeps its source URL and a code-set confidence label.
   (`views/`, `gtm/panels.py`) never contain a colour code; they use `ui.text(..., "muted")`,
   the badge helpers and the `gtm-*` CSS classes, so a rebrand is one file.
 - **Tests never touch `data/pipeline.db`**: use a temp database or a copy.
+- **Tests never read the real `.env`, keys, internet or Claude**: `tests/conftest.py` (autouse)
+  swaps `env.ENV_FILE`, removes the key variables, blocks `requests.Session.send` and stubs
+  `icp_ai.fill_filters`. Fake every answer (FakeHttp, fixtures).
 
 ## Layout
 - `gtm/db.py` SQLite schema (companies, people, signals, facts, history) and helpers (data/pipeline.db, not committed)
@@ -38,18 +41,41 @@ enriched fact keeps its source URL and a code-set confidence label.
 - `gtm/engine.py` the engine run; `gtm/match.py` fit / decision maker / freshness / score rules;
   `gtm/sources/` yc, clay, hubspot, sec, hn, ats, funding, companies_house, tavily, site (company
   pages), web (safe fetching); `gtm/env.py` reads free keys from `.env` (see `.env.example`)
+- `gtm/signal_library.yaml` (read by `gtm/library.py`) every signal and source we can really fetch:
+  name, description, sources, fetcher, default fresh_days/points, cost, business types it fits
+- `gtm/sources/osm.py` OpenStreetMap (Overpass, free, no key) local businesses + opening signals
+- `views/setup.py` Setup page (first page for a new user: Claude Code installed + signed in, keys saved to
+  `.env` via `env.save`, Test = `keys.check_all`); `.env.example` lists the key names
+- `gtm/keys.py` `check-keys` (one cheap call per key); `gtm/icp_ai.py` plain English -> filters via
+  `claude -p`; `views/define_icp.py` the Define ICP page
 - `gtm/panels.py` detail-panel pieces shared by People and Companies (facts, sources, signals)
 - `gtm/cli.py` commands (`python -m gtm --help`)
 - `app.py` Streamlit entry point (sidebar menu); `views/` one file per page; `gtm/ui.py` shared look
 - `HOW_IT_WORKS.md` plain-language guide, updated with every page
 - `.streamlit/config.toml` theme colours; `config.yaml` source settings only (job board slugs, feed URLs)
 
+## Signal library rules
+- **Only signals and sources we can really fetch** go in `gtm/signal_library.yaml`, each with a
+  `fetcher` ("module:function") that exists (a test checks it) and a real date from the source.
+  `profiles.SIGNAL_DEFAULTS`, `profiles.SOURCES` and `db.SIGNAL_KINDS` are built from it; the
+  order of signals is the "strongest first" order.
+- **Only what is ticked is used**: the engine never fetches a signal that is off in the active
+  profile and never spends a credit on it (`engine.signal_on`, `needs_job_boards`). News-type
+  kinds that are off count as "news" if news is on (`engine.NEWS_KINDS`).
+- Claude (`icp_ai`) ranks every library signal and source with a one-line reason and ticks the
+  best (`icp_ai.apply`); its suggestions outside the library are `ai_notes.ideas`, shown greyed
+  out as "idea, not available yet", never used.
+- New signals default OFF in existing profiles, so a profile keeps working as before.
+- Per company type: `business_type` (library.BUSINESS_TYPES) and `osm_tags`; per profile:
+  `web_phrases` (web mention signal, 1 Tavily credit per phrase per run) and `ai_notes`.
+
 ## Engine rules (Step 4 must follow these)
 - **Everything comes from the active ICP profile** (`profiles.active()`), which uses the
   **standard filter fields** for every user and goal: per company type `keywords`, `regions`,
   `headcount_min/max`, `include_unknown_size`, `funding_stages`, `raised_within_months`,
-  `hiring_now`, `founded_from/to`, `tech_stack`; per profile `seniority`, `functions`,
-  `hiring_keywords`, `exclusions`, `signals` (`use`, `fresh_days`, `points`) and `sources`.
+  `hiring_now`, `founded_from/to`, `tech_stack`, `business_type`, `osm_tags`; per profile
+  `seniority`, `functions`, `hiring_keywords`, `exclusions`, `signals` (`use`, `fresh_days`,
+  `points`), `web_phrases` and `sources`.
   Company and person types are the profile's type keys; labels come from the profile.
 - **The engine** is `gtm/engine.py` (`python -m gtm discover`), rules in `gtm/match.py`, sources in
   `gtm/sources/` (each returns `Lead`s). All fetching goes through `sources/web.get`, which
@@ -60,6 +86,21 @@ enriched fact keeps its source URL and a code-set confidence label.
   are dated by `first_published`, not `updated_at`.
 - **Tavily budget:** one per-run cap (`tavily_per_run`) shared by every Tavily use; `Run.tavily_used`
   reports the credits each run spent.
+- **Every Tavily use goes through `tavily.search`**, which enforces the per-run cap (`run_left`,
+  `RunCapReached`) and the monthly limit, and records the credits Tavily reports (`include_usage`).
+- **Say it before spending**: any command or button that may spend Tavily credits says so first
+  (`engine.may_spend`, `cli.spend_warning`) and offers a free way (`discover --no-search`,
+  `run(tavily_on=False)`, Today's "No Tavily credits" switch).
+- **Tavily's account count lags**: `usage` rows `tavily` (best count) and `tavily_pending` (spent, not
+  shown by the account yet); `tavily.sync_usage` subtracts what the account caught up. Show
+  "52 + 9 this session = 61" (`engine.tavily_used_text`); read the account again at the end of a run.
+- **SEC Form D: operating companies only** (`sec.is_operating_company`): no funds, banking/financial
+  or real estate industry groups; `python -m gtm remove-funds` cleans saved ones.
+- **OpenStreetMap data needs its credit**: "Map data © OpenStreetMap contributors" (sidebar, README).
+- **The Tavily count shown anywhere is the account's** (`engine.tavily_status`, free usage endpoint,
+  which also corrects the database count); say so when it falls back to the local count.
+- **Guessed job boards must match** (`ats.board_matches`): Greenhouse board name, or company name /
+  domain in Lever/Ashby job texts. Boards linked from the company's own site are trusted.
 - **Never twice:** same normalized domain (`clean.domain`) or same name = same company.
 - **Freshness:** hiring within 30 days and still open (`recheck_hiring` deletes 404/closed),
   funding within 183 days, other signals 60 days; defaults in the shipped profile, editable per
@@ -77,10 +118,11 @@ enriched fact keeps its source URL and a code-set confidence label.
 - **Confidence** (facts): 2+ different sources agree = high, one source = medium, our own
   inference = low. Set by code only, never AI.
 - **date_added** is the one date for a person: the day they joined the Today list.
-- **Daily run, no approval step:** new people go straight to Today. Each run adds **up to 20**
-  new people, ranked by score, stamped with today's date. Extra people found that day are kept
-  with an empty date_added and can fill a later day. A slot freed during the day (someone marked
-  "Not a fit") is **never refilled**.
+- **Find new people, no approval step** (`engine.find_new_people`, the Today button,
+  `python -m gtm add-daily`): each press adds **up to 20** new people, ranked by company score,
+  stamped with today's date. Waiting people (empty date_added) are used first with no searches;
+  the engine runs only if fewer than 20 are waiting. Any number of presses a day. A slot freed
+  by "Not a fit" is **never refilled**. The button shows Tavily searches left and credits used.
 - **Skipped people:** "Not a fit" sets status Skip plus an optional `skip_reason` (Wrong size,
   Wrong region, Not GTM, Inactive, Other). The engine must **never suggest a skipped person
   again**: `add_person` refuses duplicates, and the daily run must never put a Skip person on

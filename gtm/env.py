@@ -19,3 +19,37 @@ def key(name: str) -> str:
                 if k.strip() == name:
                     return v.strip().strip('"').strip("'")
     return ""
+
+
+EXAMPLE_FILE = ROOT / ".env.example"
+
+
+def save(values: dict[str, str], path=None) -> list[str]:
+    """Write keys into .env (the Setup page uses this). Only the names given are changed; an
+    empty value leaves the saved one as it is. Comments and other lines are kept. A new .env
+    starts as a copy of .env.example. Returns the names that were saved (never the values)."""
+    from pathlib import Path
+    path = Path(path or ENV_FILE)
+    if path.exists():
+        lines = path.read_text(encoding="utf-8").splitlines()
+    else:
+        lines = EXAMPLE_FILE.read_text(encoding="utf-8").splitlines() if EXAMPLE_FILE.exists() else []
+    saved = []
+    for name, value in values.items():
+        value = (value or "").strip().replace("\n", "")
+        if not value:
+            continue
+        line = f"{name}={value}"
+        for i, old in enumerate(lines):
+            if old.split("=", 1)[0].strip() == name and not old.lstrip().startswith("#"):
+                lines[i] = line
+                break
+        else:
+            lines.append(line)
+        saved.append(name)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return saved
+
+
+def is_set(name: str) -> bool:
+    return bool(key(name))

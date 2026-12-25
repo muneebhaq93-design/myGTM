@@ -26,38 +26,17 @@ from pathlib import Path
 
 import yaml
 
-from . import clean
+from . import clean, library
 from .config import ROOT
 
 PROFILES_DIR = ROOT / "profiles"
 ACTIVE_FILE = "active.txt"
 
-# Every signal the engine knows, with its default freshness window (days) and points.
-# (Labels for each kind are in db.SIGNAL_KINDS.)
-SIGNAL_DEFAULTS = {
-    "funding": {"fresh_days": 183, "points": 60},        # announced within 6 months
-    "hiring": {"fresh_days": 30, "points": 55},          # job posted within 30 days, still open
-    "new_service": {"fresh_days": 60, "points": 35},     # new service, launch or partner badge
-    "client_win": {"fresh_days": 60, "points": 35},      # case study or client win
-    "founder_posts": {"fresh_days": 60, "points": 30},   # the founder posts actively
-    "news": {"fresh_days": 60, "points": 25},            # news, interview or podcast
-}
-
-# Every free source the engine can use. "(free key)" = a free key in the .env file.
-SOURCES = {
-    "greenhouse": "Greenhouse job boards",
-    "lever": "Lever job boards",
-    "ashby": "Ashby job boards",
-    "funding_rss": "Funding news RSS (TechCrunch, tech.eu)",
-    "sec_form_d": "SEC Form D filings (US funding)",
-    "yc": "Y Combinator company list",
-    "hn_hiring": 'Hacker News "Who is hiring"',
-    "clay_partners": "Clay partner directory",
-    "hubspot_partners": "HubSpot partner directory",
-    "companies_house": "UK Companies House (free key)",
-    "tavily": "Tavily web search (free key)",
-    "company_pages": "Company About / Team / Blog / Careers pages",
-}
+# Every signal and source comes from the signal library (gtm/signal_library.yaml), which
+# lists only what our code can really fetch. A profile ticks the ones it uses.
+SIGNAL_DEFAULTS = {k: {"fresh_days": v["fresh_days"], "points": v["points"]} for k, v in library.SIGNALS.items()}
+SOURCES = {k: v["name"] for k, v in library.SOURCES.items()}
+BUSINESS_TYPES = library.BUSINESS_TYPES
 # ---- The standard filter fields (the same for every profile and every goal) ----------
 # Like a Sales Navigator search: company filters per company type, person filters for
 # the whole profile. The Define ICP page shows exactly these fields.
@@ -124,7 +103,7 @@ PRESETS = {
     "job_seeker": {
         "label": "Job seeker",
         "help": "Meet founders and hiring managers at companies that are growing or hiring for your role.",
-        "signals": _signals("funding", "hiring", "founder_posts", "news"),
+        "signals": _signals("funding", "hiring", "founder_posts", "news", "job_ad_search"),
         "seniority": ["owner", "founder", "c_level", "vp", "head"],
         "functions": [],          # the area you work in, e.g. sales, engineering
         "hiring_keywords": [],    # the jobs you want, e.g. "revops", "data analyst"
@@ -132,7 +111,8 @@ PRESETS = {
     "service_provider": {
         "label": "Service provider (SEO, marketing, dev, design)",
         "help": "Meet owners who need your service: new funding, new launches, hiring for what you do.",
-        "signals": _signals("funding", "hiring", "new_service", "client_win", "news", "founder_posts"),
+        "signals": _signals("funding", "hiring", "new_service", "client_win", "news", "founder_posts",
+                            "new_location", "incorporated", "director_change", "website_change"),
         "seniority": ["owner", "founder", "c_level", "vp", "head"],
         "functions": ["marketing", "growth"],
         "hiring_keywords": [],    # roles your service replaces, e.g. "seo", "web developer"
@@ -148,7 +128,7 @@ PRESETS = {
     "custom": {
         "label": "Custom",
         "help": "Start with every signal on and set everything yourself.",
-        "signals": _signals(*SIGNAL_DEFAULTS),
+        "signals": _signals(*[k for k in SIGNAL_DEFAULTS if k != "web_mention"]),  # needs your phrase
         "seniority": ["owner", "founder", "c_level"],
         "functions": [],
         "hiring_keywords": [],
@@ -169,7 +149,10 @@ def new_profile(goal: str, name: str, description: str = "") -> dict:
         "hiring_keywords": list(preset["hiring_keywords"]),
         "exclusions": [],
         "signals": copy.deepcopy(preset["signals"]),
+        "web_phrases": [],        # for the "web mention" signal, e.g. "now accepting new patients"
         "sources": {k: True for k in SOURCES},
+        # Claude's one-line reasons for each signal and source, and ideas not in the library yet.
+        "ai_notes": {"signals": {}, "sources": {}, "ideas": []},
     }
 
 
@@ -178,6 +161,7 @@ def new_company_type(key: str, label: str, person_label: str = "") -> dict:
     Empty lists and None mean "no limit"."""
     return {
         "key": key, "label": label, "person_label": person_label or f"{label} founder",
+        "business_type": "other",       # startup | agency | local | ecommerce | other (see library)
         "keywords": [],                 # type / industry words, e.g. "clay agency", "saas"
         "regions": [],                  # countries or regions (e.g. "Nordics"); empty = anywhere
         "headcount_min": None,
@@ -189,6 +173,7 @@ def new_company_type(key: str, label: str, person_label: str = "") -> dict:
         "founded_from": None,           # year, e.g. 2018
         "founded_to": None,
         "tech_stack": [],               # e.g. ["HubSpot"]; any of them counts
+        "osm_tags": [],                 # OpenStreetMap tags for local businesses, e.g. "amenity=dentist"
     }
 
 
@@ -244,6 +229,11 @@ def problems(profile: dict) -> list[str]:
             out.append(f"{name}: unknown funding stage {', '.join(bad)}.")
         if not t.get("funding_stages"):
             out.append(f"{name}: pick at least one funding stage.")
+        if t.get("business_type", "other") not in BUSINESS_TYPES:
+            out.append(f"{name}: business type must be one of {', '.join(BUSINESS_TYPES)}.")
+        for tag in t.get("osm_tags") or []:
+            if not re.fullmatch(r"[a-z_:]+=[a-z0-9_;:-]+", str(tag)):
+                out.append(f"{name}: map tag '{tag}' must look like amenity=dentist.")
     bad = [x for x in profile.get("seniority") or [] if x not in SENIORITY]
     if bad:
         out.append(f"Unknown seniority {', '.join(bad)}. Known: {', '.join(SENIORITY)}.")
@@ -263,6 +253,8 @@ def problems(profile: dict) -> list[str]:
             out.append(f"Signal '{kind}': points must be between 0 and 60.")
     if not any(s.get("use") for s in signals.values()):
         out.append("Switch on at least one signal.")
+    if (signals.get("web_mention") or {}).get("use") and not profile.get("web_phrases"):
+        out.append("Web mention is on: add at least one phrase to look for (or switch it off).")
     for key in profile.get("sources") or {}:
         if key not in SOURCES:
             out.append(f"Unknown source '{key}'. Known: {', '.join(SOURCES)}.")
@@ -277,20 +269,23 @@ def file_name(name: str) -> str:
     return f"{slug or 'profile'}.yaml"
 
 
-def list_profiles(folder: Path = PROFILES_DIR) -> list[dict]:
+def list_profiles(folder: Path | None = None) -> list[dict]:
     """Every saved profile, sorted by name."""
+    folder = Path(folder or PROFILES_DIR)   # read when called, so tests can swap it
     return sorted((load(f.name, folder) for f in folder.glob("*.yaml")), key=lambda p: p["name"].lower())
 
 
-def load(file: str, folder: Path = PROFILES_DIR) -> dict:
+def load(file: str, folder: Path | None = None) -> dict:
+    folder = Path(folder or PROFILES_DIR)   # read when called, so tests can swap it
     with open(folder / file, encoding="utf-8") as f:
         p = with_defaults(yaml.safe_load(f) or {})
     p["file"] = file
     return p
 
 
-def save(profile: dict, folder: Path = PROFILES_DIR) -> str:
+def save(profile: dict, folder: Path | None = None) -> str:
     """Save a profile (refused if it has problems). Returns its file name."""
+    folder = Path(folder or PROFILES_DIR)   # read when called, so tests can swap it
     issues = problems(profile)
     if issues:
         raise ValueError("Cannot save this profile:\n- " + "\n- ".join(issues))
@@ -303,8 +298,9 @@ def save(profile: dict, folder: Path = PROFILES_DIR) -> str:
     return file
 
 
-def active_file(folder: Path = PROFILES_DIR) -> str | None:
+def active_file(folder: Path | None = None) -> str | None:
     """The file name of the active profile (the first saved one if none is chosen)."""
+    folder = Path(folder or PROFILES_DIR)   # read when called, so tests can swap it
     chosen = folder / ACTIVE_FILE
     if chosen.exists():
         name = chosen.read_text(encoding="utf-8").strip()
@@ -314,14 +310,16 @@ def active_file(folder: Path = PROFILES_DIR) -> str | None:
     return files[0] if files else None
 
 
-def set_active(file: str, folder: Path = PROFILES_DIR) -> None:
+def set_active(file: str, folder: Path | None = None) -> None:
+    folder = Path(folder or PROFILES_DIR)   # read when called, so tests can swap it
     if not (folder / file).exists():
         raise FileNotFoundError(f"No profile called {file} in {folder}")
     (folder / ACTIVE_FILE).write_text(file + "\n", encoding="utf-8")
 
 
-def active(folder: Path = PROFILES_DIR) -> dict:
+def active(folder: Path | None = None) -> dict:
     """The profile in use. Without any saved profile, an empty Custom one (so pages still open)."""
+    folder = Path(folder or PROFILES_DIR)   # read when called, so tests can swap it
     file = active_file(folder)
     return load(file, folder) if file else new_profile("custom", "No profile yet")
 

@@ -37,6 +37,7 @@ class Lead:
     funding_status: str = ""     # "funded", "bootstrapped" or "" (unknown)
     last_funding: str = ""
     tech_stack: str = ""
+    company_type: str = ""       # set when the source already knows it (e.g. an OpenStreetMap search for one type)
     people: list[Person] = field(default_factory=list)
     signals: list[Signal] = field(default_factory=list)
     extra: dict = field(default_factory=dict)   # source-specific ids (YC page, Companies House number...)
@@ -46,7 +47,8 @@ class Lead:
         return {"name": self.name, "website": self.website, "country": self.country,
                 "headcount": self.headcount, "what_they_do": self.what_they_do,
                 "founded_year": self.founded_year, "funding_status": self.funding_status or "unknown",
-                "last_funding": self.last_funding, "tech_stack": self.tech_stack}
+                "last_funding": self.last_funding, "tech_stack": self.tech_stack,
+                "company_type": self.company_type or None}
 
 
 class SkipSource(Exception):

@@ -14,7 +14,7 @@ import sqlite3
 from datetime import date, datetime
 from pathlib import Path
 
-from . import clean
+from . import clean, library
 from .config import ROOT
 
 DB_PATH = ROOT / "data" / "pipeline.db"
@@ -27,16 +27,9 @@ SKIP_REASONS = ["Wrong size", "Wrong region", "Not GTM", "Inactive", "Other"]
 STATUSES = ["To connect", "Request sent", "Connected", "Engaging",
             "Follow up", "In conversation", "Skip"]
 
-# Signal kinds, strongest first. The first one a company has becomes its "why now".
-SIGNAL_KINDS = {
-# Which ones count, and how fresh they must be, is set in your ICP profile.
-    "funding": "Raised funding",
-    "hiring": "Hiring",
-    "new_service": "New service, launch or partner badge",
-    "client_win": "Case study or client win",
-    "news": "News, interview or podcast",
-    "founder_posts": "Founder posts actively",
-}
+# Signal kinds and their labels come from the signal library (gtm/signal_library.yaml),
+# strongest first. Which ones count, and how fresh they must be, is set in your ICP profile.
+SIGNAL_KINDS = {k: v["name"] for k, v in library.SIGNALS.items()}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS companies (
@@ -55,6 +48,7 @@ CREATE TABLE IF NOT EXISTS companies (
     research_notes TEXT,          -- your own notes / angles about the company
     score INTEGER,                -- 0-100, set by code
     boards_checked_on TEXT,       -- last time we looked for its Greenhouse / Lever / Ashby board
+    site_checked_on TEXT,         -- last time we re-read its home page for new tools (website change)
     date_found TEXT
 );
 CREATE TABLE IF NOT EXISTS people (
@@ -386,6 +380,12 @@ def restore(conn, person_id: int, status: str = "To connect") -> None:
 def delete_person(conn, person_id: int) -> None:
     """Remove a person and everything about them (history, facts, their signals). For GDPR requests."""
     conn.execute("DELETE FROM people WHERE id = ?", (person_id,))
+    conn.commit()
+
+
+def delete_company(conn, company_id: int) -> None:
+    """Remove a company with its people, signals and facts (they are deleted with it)."""
+    conn.execute("DELETE FROM companies WHERE id = ?", (company_id,))
     conn.commit()
 
 
