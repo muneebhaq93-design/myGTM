@@ -6,7 +6,8 @@ different people, so nothing about the owner's own ICP lives in the code. Everyt
 engine and the score use comes from the ACTIVE profile:
 
   goal               job_seeker | service_provider | writer_creator | custom
-  about_me           1-2 lines about you; the ice breakers use it to sound relevant to you
+  about_me           six short fields about you (what you do, what you want, topics, stay away
+                     from, proof points, tone); the ice breakers use them to sound like you
   company_types      the kinds of company you target, each with the standard company filters:
                      keywords (type/industry), regions, headcount min/max, include unknown size,
                      funding stages, raised in the last X months, hiring now, founded year,
@@ -27,7 +28,7 @@ from pathlib import Path
 
 import yaml
 
-from . import clean, library
+from . import about_me, clean, library
 from .config import ROOT
 
 PROFILES_DIR = ROOT / "profiles"
@@ -57,13 +58,16 @@ FUNDING_STAGES = {
 HEADCOUNT_RANGES = ["1-10", "11-50", "51-200", "201-500", "501-1000", "1001+"]
 
 # Seniority: label and the words in a job title that mean it. Checked top to bottom, so
-# "Managing Director" is an owner, not a director.
+# "Managing Director" is an owner, not a director. A plain "Partner" is NOT an owner (at many
+# agencies and firms a partner is a senior employee); "Managing Partner" is.
+# The level always comes from a title a source gave; a person without one is never added.
 SENIORITY = {
-    "owner": ("Owner / Partner / MD", ["owner", "managing director", "managing partner", "partner",
-                                       "proprietor", "company director"]),
-    "founder": ("Founder / Co-founder", ["founder", "co-founder", "cofounder"]),
-    "c_level": ("CEO / C-level", ["ceo", "chief", "president", "coo", "cro", "cmo", "cto", "cfo",
-                                  "executive officer"]),
+    "owner": ("Owner / Managing partner / MD", ["owner", "managing director", "managing partner",
+                                                "proprietor", "company director"]),
+    "founder": ("Founder / Co-founder", ["founder", "founders", "co-founder", "cofounder"]),
+    # "Executive officer" is the SEC Form D label for the people running the company: CEO-level.
+    "ceo": ("CEO / President", ["ceo", "chief executive", "president", "executive officer"]),
+    "c_level": ("Other C-level (CTO, COO, CFO, CMO, CRO)", ["chief", "coo", "cro", "cmo", "cto", "cfo"]),
     "vp": ("VP", ["vp", "vice president"]),
     "head": ("Head of", ["head of", "head"]),
     "director": ("Director", ["director"]),
@@ -71,12 +75,12 @@ SENIORITY = {
 }
 # These levels decide on their own; VP, Head, Director and Manager must ALSO be in one
 # of the profile's functions (e.g. "Head of Sales" only if Sales is a function you chose).
-TOP_LEVELS = ["owner", "founder", "c_level"]
+TOP_LEVELS = ["owner", "founder", "ceo", "c_level"]
 
 # Function: label and the title words that mean it.
 FUNCTIONS = {
     "sales": ("Sales", ["sales", "business development", "account executive", "commercial"]),
-    "marketing": ("Marketing", ["marketing", "demand gen", "brand", "communications"]),
+    "marketing": ("Marketing", ["marketing", "demand gen", "brand", "communications", "abm", "account-based"]),
     "growth": ("Growth", ["growth"]),
     "revops": ("RevOps / GTM", ["revops", "revenue operations", "rev ops", "sales operations",
                                 "gtm", "go-to-market", "revenue"]),
@@ -105,7 +109,7 @@ PRESETS = {
         "label": "Job seeker",
         "help": "Meet founders and hiring managers at companies that are growing or hiring for your role.",
         "signals": _signals("funding", "hiring", "founder_posts", "news", "job_ad_search"),
-        "seniority": ["owner", "founder", "c_level", "vp", "head"],
+        "seniority": ["owner", "founder", "ceo", "vp", "head"],
         "functions": [],          # the area you work in, e.g. sales, engineering
         "hiring_keywords": [],    # the jobs you want, e.g. "revops", "data analyst"
     },
@@ -114,7 +118,7 @@ PRESETS = {
         "help": "Meet owners who need your service: new funding, new launches, hiring for what you do.",
         "signals": _signals("funding", "hiring", "new_service", "client_win", "news", "founder_posts",
                             "new_location", "incorporated", "director_change", "website_change"),
-        "seniority": ["owner", "founder", "c_level", "vp", "head"],
+        "seniority": ["owner", "founder", "ceo", "vp", "head"],
         "functions": ["marketing", "growth"],
         "hiring_keywords": [],    # roles your service replaces, e.g. "seo", "web developer"
     },
@@ -122,7 +126,7 @@ PRESETS = {
         "label": "Writer / creator",
         "help": "Meet founders who post, speak and launch, and teams that need content.",
         "signals": _signals("founder_posts", "news", "new_service", "funding"),
-        "seniority": ["owner", "founder", "c_level", "head", "director"],
+        "seniority": ["owner", "founder", "ceo", "head", "director"],
         "functions": ["content", "marketing"],
         "hiring_keywords": ["content", "copywriter", "writer", "editor"],
     },
@@ -130,7 +134,7 @@ PRESETS = {
         "label": "Custom",
         "help": "Start with every signal on and set everything yourself.",
         "signals": _signals(*[k for k in SIGNAL_DEFAULTS if k != "web_mention"]),  # needs your phrase
-        "seniority": ["owner", "founder", "c_level"],
+        "seniority": ["owner", "founder", "ceo"],
         "functions": [],
         "hiring_keywords": [],
     },
@@ -144,12 +148,13 @@ def new_profile(goal: str, name: str, description: str = "") -> dict:
         "name": name,
         "goal": goal,
         "description": description,
-        "about_me": "",           # 1-2 lines about you, so ice breakers fit you (e.g. "RevOps person, ex-agency")
+        "about_me": about_me.empty(),   # six short fields about you, so ice breakers fit you (gtm/about_me.py)
         "company_types": [],
         "seniority": list(preset["seniority"]),
         "functions": list(preset["functions"]),
         "hiring_keywords": list(preset["hiring_keywords"]),
         "exclusions": [],
+        "max_people_per_company": 2,   # decision makers kept per company, best title first
         "signals": copy.deepcopy(preset["signals"]),
         "web_phrases": [],        # for the "web mention" signal, e.g. "now accepting new patients"
         "sources": {k: True for k in SOURCES},
@@ -189,6 +194,10 @@ def with_defaults(profile: dict) -> dict:
     # Missing signals or sources are added switched OFF, so nothing turns on by surprise.
     p["signals"] = {k: {"use": False, **SIGNAL_DEFAULTS[k], **(p["signals"].get(k) or {})}
                     for k in SIGNAL_DEFAULTS}
+    p["about_me"] = about_me.normalize(p.get("about_me"))   # an older single box -> "What I do"
+    # CEO used to be part of "C-level": an older profile that chose C-level keeps its CEOs.
+    if "c_level" in p["seniority"] and "ceo" not in p["seniority"]:
+        p["seniority"] = [x for x in p["seniority"] if x != "c_level"] + ["ceo", "c_level"]
     chosen = profile.get("sources")
     p["sources"] = {k: bool(chosen.get(k, False)) if chosen else True for k in SOURCES}
     return p
@@ -241,6 +250,9 @@ def problems(profile: dict) -> list[str]:
         out.append(f"Unknown seniority {', '.join(bad)}. Known: {', '.join(SENIORITY)}.")
     if not profile.get("seniority"):
         out.append("Pick at least one seniority (e.g. Founder).")
+    cap = profile.get("max_people_per_company", 2)
+    if not (isinstance(cap, int) and not isinstance(cap, bool) and 1 <= cap <= 20):
+        out.append("max_people_per_company must be a whole number from 1 to 20.")
     bad = [x for x in profile.get("functions") or [] if x not in FUNCTIONS]
     if bad:
         out.append(f"Unknown function {', '.join(bad)}. Known: {', '.join(FUNCTIONS)}.")

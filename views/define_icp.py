@@ -19,7 +19,7 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
-from gtm import clean, env, icp_ai, library, profiles
+from gtm import about_me, claude, clean, env, icp_ai, library, profiles
 from gtm.ui import apply_theme, card, page_header, text
 
 apply_theme()
@@ -64,7 +64,7 @@ def collect() -> dict:
     get = lambda name, default: ss.get(k(name), default)
     p["name"] = get("name", p["name"]).strip()
     p["description"] = get("description", p.get("description") or "")
-    p["about_me"] = get("about_me", p.get("about_me") or "").strip()
+    p["about_me"] = about_me.normalize({f: get(f"me_{f}", (p.get("about_me") or {}).get(f)) for f in about_me.FIELDS})
     p["seniority"] = get("seniority", p["seniority"])
     p["functions"] = get("functions", p["functions"])
     p["hiring_keywords"] = get("hiring", p["hiring_keywords"])
@@ -138,10 +138,6 @@ else:
                      f"{profiles.PRESETS[draft['goal']]['help']}")
 
 st.text_input("Profile name", value=draft["name"], key=k("name"), placeholder="e.g. SEO clients in the UK")
-st.text_area("About me (for ice breakers)", value=(draft.get("about_me") or "").strip(), key=k("about_me"), height=70,
-             placeholder="e.g. RevOps person, ex-agency, looking for my next role at a small SaaS.",
-             help="1-2 lines about you. The ice breakers use it so they sound relevant to you. Never sent anywhere "
-                  "except to Claude when you press the ice breaker button.")
 
 # ---- 2. Plain English -> filters (Claude) ---------------------------------------------------
 with card("icp_english"):
@@ -167,6 +163,44 @@ with card("icp_english"):
                 st.error(str(e))
 if st.session_state.get("icp_msg"):
     st.success(st.session_state.pop("icp_msg"))
+
+# ---- About me (for ice breakers) -------------------------------------------------------------
+with card("icp_about_me"):
+    st.markdown("#### About me (for ice breakers)")
+    st.caption("Six short fields so ice breakers sound like you and stay on topics you can follow up on. "
+               "Only sent to Claude when you press an ice breaker button.")
+    me = about_me.normalize(draft.get("about_me"))
+    rough = st.text_area("Describe yourself roughly (optional)", key=k("me_rough"), height=70,
+                         placeholder="e.g. Freelance SEO writer, 6 years, mostly dental and health clinics in the UK. "
+                                     "Looking for new clients. I don't know the clinical side.")
+    if st.button("Fill with Claude", key=k("me_fill"), icon=":material/auto_awesome:",
+                 help="One Claude Code call on your own plan. Change anything before saving."):
+        if not (rough or "").strip():
+            st.warning("Write a rough description first.")
+        else:
+            try:
+                with st.spinner("Claude is reading your description…"):
+                    filled = about_me.fill(rough)
+                p = collect()
+                p["about_me"] = filled
+                redraw(p)
+                st.session_state["icp_msg"] = "About me filled in. Check the fields, change anything, then save."
+                st.rerun()
+            except claude.ClaudeUnavailable as e:
+                st.error(str(e))
+    a, b = st.columns(2)
+    for col, f in ((a, "what_i_do"), (b, "what_i_want")):
+        col.text_input(about_me.FIELDS[f][0], value=me[f], key=k(f"me_{f}"), max_chars=400 if f == "what_i_do" else 120,
+                       placeholder=about_me.FIELDS[f][1])
+    a, b, c = st.columns(3)
+    for col, f in ((a, "topics"), (b, "stay_away"), (c, "proof")):
+        col.multiselect(about_me.FIELDS[f][0], me[f], default=me[f], key=k(f"me_{f}"), accept_new_options=True,
+                        max_selections=about_me.MAX_ITEMS, placeholder=about_me.FIELDS[f][1],
+                        help={"topics": "The ice breakers' angle comes from these and from what you want.",
+                              "stay_away": "Claude is told never to go there; a line that does is removed.",
+                              "proof": "Used only when it fits naturally, never as a pitch."}[f])
+    tones = about_me.TONES + ([me["tone"]] if me["tone"] not in about_me.TONES else [])
+    st.selectbox("Tone", tones, index=tones.index(me["tone"]), key=k("me_tone"), accept_new_options=True)
 
 # ---- 3. Company filters, one card per kind of company --------------------------------------
 st.markdown("## Company filters")

@@ -128,17 +128,29 @@ def save_signal(conn, company_id: int, s, source: str) -> bool:
 
 
 def save_people(conn, profile: dict, company_id: int, type_key: str, people) -> int:
-    """Add decision makers only (they wait for a Today slot). Returns how many were new.
-    Someone already there, including anyone you marked Not a fit, is never added again."""
+    """Add decision makers only (they wait for a Today slot), best title first, up to the
+    profile's max_people_per_company (people you marked Not a fit do not use a place).
+    Returns how many were new. Someone already there, including anyone you marked Not a fit,
+    is never added again. A person needs a title from a source; none is ever assumed."""
+    cap = profile.get("max_people_per_company", 2)
+    have = conn.execute("SELECT COUNT(*) FROM people WHERE company_id = ? AND status != 'Skip'",
+                        (company_id,)).fetchone()[0]
+    keep, seen = [], set()
+    for p in sorted(people, key=lambda p: match.title_rank(profile, p.title)):
+        if (match.is_decision_maker(profile, p.title) and match.looks_like_a_name(p.name)
+                and p.name.lower() not in seen):
+            seen.add(p.name.lower())
+            keep.append(p)
     added = 0
-    for p in people:
-        if not match.is_decision_maker(profile, p.title) or not match.looks_like_a_name(p.name):
-            continue
+    for p in keep:
+        if have >= cap:
+            break
         pid, new = db.add_person(conn, company_id, p.name, role=p.title, person_type=type_key, date_added=None)
         if new:
             db.add_fact(conn, company_id, "role", p.title, p.source_url, person_id=pid)
             db.log_history(conn, pid, "Found by the engine", p.source_url)
             added += 1
+            have += 1
     return added
 
 
@@ -498,6 +510,56 @@ def check_websites(conn, http, profile: dict, today, out: Run, every_days: int =
     conn.commit()
     out.new_signals += new
     out.log.append(f"- Websites: re-read {len(rows)} saved companies, {new} new tool changes")
+
+
+# ---- Tidy saved people: decision makers by title, at most N per company (clean-up) ----------
+
+def _touched(conn, p) -> bool:
+    """You already worked with this person: never removed by a clean-up."""
+    has_ib = conn.execute("SELECT 1 FROM icebreakers WHERE person_id = ?", (p["id"],)).fetchone()
+    return bool(p["request_sent"] or p["status"] not in ("To connect", "Skip") or p["notes"]
+                or p["pasted_linkedin_text"] or p["next_follow_up"] or p["linkedin_url"] or has_ib)
+
+
+def tidy_people(conn, profile: dict | None = None) -> list[dict]:
+    """What a clean-up would do, per person (nothing is changed here):
+      remove   a duplicate or broken name, a title that is not a decision maker for your
+               profile, or over max_people_per_company (best titles are kept)
+      keep     you already worked with them (request sent, status, notes, ice breakers...):
+               never removed, even if they would be
+      retag    kept, and their badge changes: the person label ('Agency owner') only for an
+               owner, founder or CEO title; anyone else shows the company type ('Agency')
+    People you marked Not a fit are never touched (they are what stops them coming back)."""
+    profile = profile or profiles.active()
+    cap = profile.get("max_people_per_company", 2)
+    out = []
+    for c in conn.execute("SELECT id, name FROM companies ORDER BY name").fetchall():
+        people = [dict(r) for r in conn.execute("SELECT * FROM people WHERE company_id = ? AND status != 'Skip' "
+                                                "ORDER BY id", (c["id"],))]
+        names = [p["name"].lower() for p in people]
+        ranked = []
+        for p in people:
+            why = None
+            if not match.looks_like_a_name(p["name"]) or any(
+                    p["name"].lower().startswith(n + " ") for n in names if n != p["name"].lower()):
+                why = "duplicate or broken name"
+            elif not match.is_decision_maker(profile, p["role"]):
+                why = f"title '{p['role'] or 'none'}' is not a decision maker for your profile"
+            if why:
+                out.append({"action": "keep" if _touched(conn, p) else "remove", "why": why, **p, "company": c["name"]})
+            else:
+                ranked.append(p)
+        # Already-worked-with people keep their place first, then the best titles.
+        ranked.sort(key=lambda p: (not _touched(conn, p), match.title_rank(profile, p["role"]), p["id"]))
+        for i, p in enumerate(ranked):
+            if i >= cap:
+                out.append({"action": "keep" if _touched(conn, p) else "remove",
+                            "why": f"over the limit of {cap} per company", **p, "company": c["name"]})
+            elif not match.is_top_level(p["role"]):
+                label = profiles.type_label(profile, p["person_type"], person=True)
+                out.append({"action": "retag", "why": f"badge '{label}' -> '{profiles.type_label(profile, p['person_type'])}'",
+                            **p, "company": c["name"]})
+    return out
 
 
 # ---- Funds and property companies from SEC Form D (clean-up) -------------------------------

@@ -110,7 +110,9 @@ enriched fact keeps its source URL and a code-set confidence label.
 - **Freshness:** hiring within 30 days and still open (`recheck_hiring` deletes 404/closed),
   funding within 183 days, other signals 60 days; defaults in the shipped profile, editable per
   profile. **No real date on the source = no signal.** Fresher signals score higher.
-- **People:** decision makers only (`match.is_decision_maker`); no email guessing; LinkedIn =
+- **People:** decision makers only, by a title from a source (`match.is_decision_maker`, every level in
+  the title; a plain "Partner" is not an owner; `ceo` is its own level), at most `max_people_per_company`
+  (default 2) per company, best title first (`match.title_rank`); `tidy-people` cleans saved ones (asks first); no email guessing; LinkedIn =
   Google search link, or Tavily search-result snippets, never a linkedin.com page.
 - **Headcount** is always a number ("12") or a range (1-10, 11-50, 51-200, 201-500, 501-1000,
   1001+), via `clean.normalize_headcount`. Guesses get low confidence; the original wording is
@@ -167,7 +169,10 @@ enriched fact keeps its source URL and a code-set confidence label.
   person's/company's names and the About me are allowed); otherwise the line is dropped.
 - Facts are "by them" or "about them" (`icebreakers.by_them`, plain rules); "by them" first and preferred.
 - Write from the About me angle (`angle` per line; warn if none); no deep technical questions.
-- The profile's `about_me` and `goal` go in the prompt. Thin facts = fewer lines and a "thin" note.
+- **Nothing about the owner in the code**: the angle, stay-away topics and tone come only from the
+  profile's structured `about_me` (`gtm/about_me.py`: what_i_do, what_i_want, topics, stay_away, proof,
+  tone; `compact()` is what Claude sees). A test checks the rules file and checks hold no owner words.
+- Thin facts = fewer lines and a "thin" note.
 - `db.delete_person` removes their ice breakers and research (ON DELETE CASCADE).
 
 ## Commands

@@ -163,7 +163,7 @@ with right:
     with card("person_detail"):
         role = f"{escape(p['role'])} at " if p["role"] else ""
         st.markdown(f"<div class='gtm-name'>{escape(p['name'])}</div>"
-                    f"<div class='gtm-gap'>{type_badge(p['person_type'], person=True)} &nbsp;{status_badge(p['status'])}</div>"
+                    f"<div class='gtm-gap'>{type_badge(p['person_type'], person=True, role=p['role'])} &nbsp;{status_badge(p['status'])}</div>"
                     f"{role}<b>{escape(company['name'])}</b>", unsafe_allow_html=True)
         if p["status"] == "Skip":
             reason = p["skip_reason"] or "no reason given"

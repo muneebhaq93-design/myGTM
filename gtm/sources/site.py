@@ -86,10 +86,13 @@ def people(page_html: str, page_url: str, company: str = "") -> list[Person]:
         m = re.fullmatch(rf"({NAME})\s*(?:[,–—|-]\s*(.{{3,80}}))?", line)
         if not m:
             continue
-        title = m.group(2) or (lines[i + 1] if i + 1 < len(lines) else "")
+        name, title = m.group(1), m.group(2) or (lines[i + 1] if i + 1 < len(lines) else "")
+        # "Nadia Okafor Co-founder & CEO" splits at the hyphen: the "Co" belongs to the title.
+        if name.endswith(" Co") and m.group(2) and m.group(2).lower().startswith("founder"):
+            name, title = name[:-3], "Co-" + m.group(2)
         # The title must hold a seniority word (as a whole word: "Leaders" is not "lead").
         if 3 <= len(title) <= 80 and match.seniority_of(title):
-            found.append(Person(m.group(1), title, page_url))
+            found.append(Person(name, title, page_url))
     unique = {}
     for p in (p for p in found if _own_title(p.title, company)):
         unique.setdefault(p.name.lower(), p)

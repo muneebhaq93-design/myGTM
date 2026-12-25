@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
-from . import claude, profiles, research
+from . import about_me, claude, profiles, research
 from .config import ROOT
 
 RULES_FILE = ROOT / ".claude" / "commands" / "icebreaker.md"
@@ -91,8 +91,8 @@ def _numbers(text: str) -> set[str]:
 
 NAME_OK = {"i", "hi", "hey", "congrats", "curious", "saw", "loved", "nice", "quick", "how", "what", "why", "when",
            "where", "which", "who", "is", "are", "was", "do", "does", "did", "your", "you", "the", "a", "an", "on",
-           "in", "and", "or", "but", "so", "if", "that", "this", "it", "its", "my", "we", "our", "linkedin", "ai",
-           "yc", "ceo", "cto", "founder", "co", "inc", "ltd", "llc"}
+           "in", "and", "or", "but", "so", "if", "that", "this", "it", "its", "my", "we", "our", "linkedin",
+           "ceo", "founder", "co", "inc", "ltd", "llc"}
 
 
 def unsupported(line: str, fact_text: str, allowed: str = "") -> list[str]:
@@ -150,9 +150,8 @@ def build_prompt(conn, person_id: int, facts: list[dict], profile: dict | None =
     lines = "\n".join(f"{f['id']} ({'BY THEM' if f['by_them'] else 'ABOUT THEM'}, "
                       f"{SOURCE_LABELS.get(f['source'], f['source'])}"
                       + (f", {f['date']}" if f["date"] else "") + f"): {f['text']}" for f in facts)
-    about = (profile.get("about_me") or "").strip() or "(not filled in)"
     details = (f"Sender's goal: {profiles.PRESETS[profile['goal']]['label']}. {GOAL_HINTS[profile['goal']]}\n"
-               f"Sender's About me: {about}\n\n"
+               f"Sender's About me:\n{about_me.compact(profile.get('about_me'))}\n\n"
                f"Person: {p['name']}, {p['role'] or 'role unknown'} at {p['company']}\n\n"
                f"Facts:\n{lines or '(none)'}")
     return rules.replace("$ARGUMENTS", details)
@@ -170,8 +169,10 @@ def problem_with(text: str, kind: str) -> str | None:
     return None
 
 
-def parse_reply(text: str, facts: list[dict], allowed: str = "") -> Written:
-    """Claude's answer -> checked lines. `allowed`: words any line may use (names, About me)."""
+def parse_reply(text: str, facts: list[dict], allowed: str = "", about: dict | None = None) -> Written:
+    """Claude's answer -> checked lines. `allowed`: words any line may use (names, About me).
+    `about`: the sender's About me (stay-away topics are dropped, the angle is checked)."""
+    about = about_me.normalize(about or {})
     block = claude.json_block(text)
     if not block:
         raise claude.ClaudeUnavailable("Claude did not answer with ice breakers. Try again.")
@@ -195,6 +196,10 @@ def parse_reply(text: str, facts: list[dict], allowed: str = "") -> Written:
             continue
         why = "names no real fact" if not fact else problem_with(line, kind)
         if not why:
+            off = [t for t in about["stay_away"]
+                   if re.search(r"(?<![a-z])" + re.escape(t.lower()) + r"(?![a-z])", line.lower())]
+            why = f"touches a stay-away topic ({', '.join(off)})" if off else None
+        if not why:
             extra = unsupported(line, fact["text"], allowed)
             why = f"uses {', '.join(extra)}, which its fact ({fact['id']}) does not say" if extra else None
         if why:
@@ -202,8 +207,11 @@ def parse_reply(text: str, facts: list[dict], allowed: str = "") -> Written:
         elif len(out.icebreakers) < 5:
             out.icebreakers.append({"kind": kind, "text": line, "fact": fact,
                                     "angle": " ".join(str((item or {}).get("angle") or "").split())[:120]})
-    if out.icebreakers and not any(i["angle"] for i in out.icebreakers):
-        out.dropped.append("none of the ice breakers connects to your field (About me)")
+    mine = about_me.angle_words(about)
+    connects = [i for i in out.icebreakers
+                if i["angle"] and (not mine or mine & set(re.findall(r"[a-z0-9]+", i["angle"].lower())))]
+    if out.icebreakers and not connects:
+        out.dropped.append("none of the ice breakers connects to your topics or what you want (About me)")
     if len(out.icebreakers) < 3 and not out.thin:
         out.thin = f"Only {len(out.icebreakers)} ice breaker(s): the public facts about this person are thin."
     return out
@@ -262,7 +270,8 @@ def write(conn, person_id: int, http=None, tavily_on: bool = True, refresh: bool
         return w, gathered
     p = conn.execute("SELECT p.name, c.name AS company FROM people p JOIN companies c ON c.id = p.company_id "
                      "WHERE p.id = ?", (person_id,)).fetchone()
-    allowed = f"{p['name']} {p['company']} {profiles.active().get('about_me') or ''}"
-    w = parse_reply(claude.ask(build_prompt(conn, person_id, facts)), facts, allowed)
+    profile = profiles.active()
+    allowed = f"{p['name']} {p['company']} {about_me.words(profile.get('about_me'))}"
+    w = parse_reply(claude.ask(build_prompt(conn, person_id, facts, profile)), facts, allowed, profile.get("about_me"))
     save(conn, person_id, w, today)
     return w, gathered

@@ -101,7 +101,7 @@ def person_row(p: dict, low_signals: list[dict]) -> None:
                 what = "" if sig["url"] == p["why_now_url"] else f"{escape(sig['title'])}: "
                 warnings += "<br>" + text(f'⚠ Low confidence. {what}{escape(sig["date_check"] or "")}', "warn")
             st.markdown(
-                f'**{escape(p["name"])}** &nbsp;{type_badge(p["person_type"], person=True)}<br>'
+                f'**{escape(p["name"])}** &nbsp;{type_badge(p["person_type"], person=True, role=p["role"])}<br>'
                 f'{text(escape(p["company"]) + role, "sub")}<br>'
                 f'{text(why, "muted", "small")}{warnings}',
                 unsafe_allow_html=True)

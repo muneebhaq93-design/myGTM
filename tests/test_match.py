@@ -30,13 +30,32 @@ def test_clean_helpers():
 
 
 def test_decision_makers_only():
-    p = mine()
+    p = {**mine(), "seniority": ["owner", "founder", "ceo", "vp", "head"],
+         "functions": ["sales", "marketing", "growth", "revops"]}             # set here, not read from your file
     yes = ["Founder & CEO", "Co-founder", "Managing Director", "Owner", "Head of Sales", "VP Marketing",
-           "Head of Revenue Operations", "Company director"]
-    no = ["Head of Engineering", "Director of Sales", "Software Engineer", "Principal engineer", "", None]
+           "Head of Revenue Operations", "Company director", "Managing Partner", "Co-founder & Head of GTM",
+           "Executive officer"]   # SEC Form D label: CEO-level
+    no = ["Head of Engineering", "Director of Sales", "Software Engineer", "Principal engineer", "", None,
+          "Partner", "Partner & General Manager", "CTO"]   # a plain partner is not an owner
     assert all(match.is_decision_maker(p, t) for t in yes)
     assert not any(match.is_decision_maker(p, t) for t in no)
     assert match.looks_like_a_name("Jane Doe") and not match.looks_like_a_name("Founding Engineer")
+    assert not match.looks_like_a_name("Nadia Okafor Co")
+
+
+def test_my_rule_head_or_vp_of_growth_or_sales_only():
+    p = {**mine(), "seniority": ["owner", "founder", "ceo", "vp", "head"], "functions": ["sales", "growth"]}
+    assert match.is_decision_maker(p, "VP Growth") and match.is_decision_maker(p, "Head of Sales")
+    assert not match.is_decision_maker(p, "Partner & Head of ABM") and not match.is_decision_maker(p, "VP Marketing")
+    ranked = sorted(["Head of Sales", "Co-founder & Head of GTM", "Founder & CEO", "Managing Partner"],
+                    key=lambda t: match.title_rank(p, t))
+    assert ranked == ["Managing Partner", "Founder & CEO", "Co-founder & Head of GTM", "Head of Sales"]
+
+
+def test_an_older_profile_with_c_level_keeps_its_ceos():
+    from gtm import profiles
+    p = profiles.with_defaults({"name": "x", "goal": "custom", "seniority": ["founder", "c_level"]})
+    assert p["seniority"] == ["founder", "ceo", "c_level"] and match.is_decision_maker(p, "CEO")
 
 
 def test_company_filters():
@@ -81,3 +100,10 @@ def test_freshness_windows_and_score():
     assert match.score(p, agency(country=""), [], TODAY, lenient=True)[0] == 30      # still to look up
     best = match.best_signal(p, [sig("news", "2026-12-20", title="n"), sig("funding", "2026-12-01", title="f")], TODAY)
     assert best["title"] == "f"
+
+
+def test_abm_and_account_based_count_as_marketing():
+    p = {**mine(), "seniority": ["owner", "founder", "ceo", "vp", "head"], "functions": ["marketing"]}
+    assert match.is_decision_maker(p, "Partner & Head of ABM")
+    assert match.is_decision_maker(p, "VP, Account-Based Marketing")
+    assert not match.is_decision_maker({**p, "functions": ["sales"]}, "Head of ABM")

@@ -162,9 +162,17 @@ Every profile uses the same standard filters, like a Sales Navigator search:
     other. It decides which signals and sources "suit" this kind of company
   - **OpenStreetMap tags** (local businesses only), e.g. `amenity=dentist` or `shop=bakery`
   The first type gets a purple badge, the second blue, and so on.
-- **People** (seniority and function): who counts as a decision maker. Owners, founders and
-  C-level always count if you chose them; VP, Head, Director and Manager only in the functions
-  you chose (for example Head of Sales, but not Head of Engineering). Only these people get added.
+- **People** (seniority and function): who counts as a decision maker, always from a title a
+  source gave (never assumed). Owners (Owner, Managing Director, Managing Partner), founders,
+  CEOs and other C-level always count if you chose them; VP, Head, Director and Manager only in
+  the functions you chose (for example Head of Sales, but not Head of Engineering). A plain
+  "Partner" is not an owner. "Executive officer" (how SEC Form D filings name the people
+  running a company) counts as CEO-level. "ABM" and "account-based" count as marketing.
+  Only these people get added.
+- **Max people per company** (`max_people_per_company`, default 2): the best titles are kept
+  first (owner, founder, CEO, then VP, Head...).
+- **About me** (for ice breakers): six short fields: what you do, what you want from these
+  people, topics you can talk about, topics to stay away from, proof points, and tone.
 - **Hiring keywords**: job ads with these words count as a hiring signal.
 - **Exclusions**: words that rule a company out.
 - **Signals**: which reasons to reach out count, how recent they must be, and how many points
@@ -221,7 +229,12 @@ if something is wrong (for example "Add at least one company type").
 
 ## Define ICP
 
-The page where you say who you want to meet. It works the same for everyone, whatever the goal.
+The page where you say who you want to meet, and a little about yourself.
+
+**About me** (a card near the top): describe yourself roughly and press **Fill with Claude**,
+or fill in the six short fields by hand: what you do, what you want from these people, topics
+you can talk about credibly, topics to stay away from (ones you couldn't follow up on), proof
+points, and tone. The ice breakers use only these to sound like you. It works the same for everyone, whatever the goal.
 
 1. **Profile**: pick one of your saved profiles to edit, or **＋ New profile**. For a new one,
    pick a goal preset (Job seeker, Service provider, Writer/creator, or Custom to start from
@@ -298,8 +311,14 @@ A missing key only skips that source, with a message saying which key to add. Co
   engine looked into that did not fit is not looked at again for 30 days.
 - **Never twice.** The same website (acme.com, www.acme.com/about) or the same name is the same
   company. Someone you marked Not a fit is never added again.
-- **Decision makers only.** Founders, owners, CEOs and the Head/VP levels you chose. No email
-  addresses are ever guessed or stored.
+- **Decision makers only, by their own title.** Founders, owners, CEOs and the Head/VP levels
+  you chose, at most 2 per company (your profile's setting), best title first. The badge says
+  "Agency owner" only when their title says owner, founder or CEO; anyone else shows the company
+  type ("Agency"). No email addresses are ever guessed or stored.
+  `python -m gtm tidy-people` shows saved people who don't meet this (not a decision maker by
+  title, a broken or duplicate name, or over the limit). It changes nothing until you add
+  `--yes`, makes a backup first, never removes anyone you already worked with (request sent,
+  status, notes, ice breakers...) and never touches anyone you marked Not a fit.
 - **Fresh, dated signals only.** A job ad must be from the last 30 days and still open (a job
   page that has gone is removed on the next run), funding from the last 6 months, anything else
   from the last 60 days (your profile can change these). A source with no real date makes no
@@ -356,8 +375,11 @@ for things you copy in yourself (like a post).
 
 **2. Claude writes them** (one `claude -p` call on your own plan). Its rules are in
 `.claude/commands/icebreaker.md`; the same file is the `/icebreaker` command if you use
-Claude Code yourself. Claude gets your goal and the **About me** line from your active profile
-(set it on Define ICP), and a numbered list of real facts. It writes:
+Claude Code yourself. Claude gets your goal, your **About me** fields from the active profile
+(set them on Define ICP: a few short lines, so the request stays small) and a numbered list of
+real facts. Nothing about you is in the code: the angle comes from your **Topics** and **What I
+want**, a line that touches a **Stay away from** topic is removed, and it uses your **Tone**.
+A writer, a recruiter and a developer get different ice breakers for the same person. It writes:
 - **What they care about**: 3 to 5 short bullets, each with its source link
 - **3 to 5 ice breakers**, a mix of a comment on a recent post, a connection note (under 300
   characters) and a genuine question. Each uses one real, specific fact and shows its source.

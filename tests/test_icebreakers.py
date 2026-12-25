@@ -271,7 +271,7 @@ def test_none_written_from_my_angle_is_flagged():
               "by_them": True}]
     reply = {"icebreakers": [{"kind": "question", "fact": "F1", "angle": "", "text": "How is the launch going?"}]}
     w = icebreakers.parse_reply(json.dumps(reply), facts)
-    assert "none of the ice breakers connects to your field" in " ".join(w.dropped)
+    assert "none of the ice breakers connects to your topics" in " ".join(w.dropped)
 
 
 @pytest.mark.parametrize("source, kind, title, url, mine", [
@@ -295,5 +295,5 @@ def test_the_prompt_marks_facts_and_asks_for_my_angle(person, monkeypatch):
     prompt = icebreakers.build_prompt(conn, pid, facts)
     assert "F1 (BY THEM" in prompt and "(ABOUT THEM, Saved role)" in prompt
     assert "EVERY number, name and claim in the line must appear in the text of the fact it cites" in prompt
-    assert "at least one ice breaker connects the fact to\n  the sender's own field" in prompt
-    assert "deep technical question" in prompt and "different person or thing with the same name" in prompt
+    assert "connects the fact to one of the\n  sender's TOPICS or to WHAT THEY WANT" in prompt
+    assert "STAY AWAY" in prompt and "different person or thing with the same name" in prompt

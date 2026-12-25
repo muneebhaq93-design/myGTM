@@ -116,25 +116,47 @@ def _has(title: str, word: str) -> bool:
     return re.search(rf"(?<![a-z]){re.escape(word)}(?![a-z])", title) is not None
 
 
-def seniority_of(title: str | None) -> str | None:
-    """'Co-founder & CEO' -> 'owner'/'founder'/... (the first level that matches, top down)."""
+def levels_of(title: str | None) -> list[str]:
+    """Every seniority level a title holds, best first: 'Co-founder & Head of GTM' ->
+    ['founder', 'head']. The title must come from a source; no title = no levels."""
     t = (title or "").lower()
-    for level, (_, words) in profiles.SENIORITY.items():
-        if any(_has(t, w.strip()) for w in words):
-            return level
-    return None
+    return [level for level, (_, words) in profiles.SENIORITY.items() if any(_has(t, w.strip()) for w in words)]
 
 
-def is_decision_maker(profile: dict, title: str | None) -> bool:
-    """Owners, founders and C-level (if chosen) always; VP / Head / Director / Manager (if
-    chosen) only in one of the profile's functions. No title = not a decision maker."""
-    level = seniority_of(title)
+def seniority_of(title: str | None) -> str | None:
+    """'Co-founder & CEO' -> 'founder' (the best level the title holds)."""
+    levels = levels_of(title)
+    return levels[0] if levels else None
+
+
+def _counts(profile: dict, level: str, title: str) -> bool:
+    """Does this level of this title count for the profile? Owners, founders, CEOs and C-level
+    (if chosen) always; VP / Head / Director / Manager (if chosen) only in one of its functions."""
     if level not in profile["seniority"]:
         return False
     if level in profiles.TOP_LEVELS or not profile["functions"]:
         return True
-    t = (title or "").lower()
+    t = title.lower()
     return any(_has(t, w.strip()) for f in profile["functions"] for w in profiles.FUNCTIONS[f][1])
+
+
+def is_decision_maker(profile: dict, title: str | None) -> bool:
+    """True if any level in the title counts for the profile. No title = not a decision maker
+    (a title is never assumed)."""
+    return any(_counts(profile, level, title or "") for level in levels_of(title))
+
+
+def title_rank(profile: dict, title: str | None) -> tuple:
+    """Sort key, best first: the best counting level (owner, founder, CEO... in that order),
+    then titles that hold more of them ('Founder & CEO' before 'Founder')."""
+    order = list(profiles.SENIORITY)
+    counting = [order.index(level) for level in levels_of(title) if _counts(profile, level, title or "")]
+    return (min(counting) if counting else len(order), -len(counting))
+
+
+def is_top_level(title: str | None) -> bool:
+    """Owner, founder or CEO by their own title (shown with the profile's person label)."""
+    return any(level in ("owner", "founder", "ceo") for level in levels_of(title))
 
 
 # ---- Signals and the score ----------------------------------------------------------
@@ -196,7 +218,7 @@ def score(profile: dict, company: dict, signals: list[dict], today=None,
     return min(100, round(total)), []
 
 
-JOB_WORDS = {"founder", "founding", "engineer", "team", "ceo", "cto", "head", "director", "manager", "sales",
+JOB_WORDS = {"co", "founder", "founding", "engineer", "team", "ceo", "cto", "head", "director", "manager", "sales",
              "marketing", "partner", "owner", "leaders", "hiring", "careers", "about", "contact", "the", "our"}
 
 

@@ -120,7 +120,7 @@ with right:
                 who, btn = st.columns([3, 1], vertical_alignment="center")
                 role = "<br>" + text(escape(p["role"]), "muted") if p["role"] else ""
                 reason = f" ({escape(p['skip_reason'])})" if p["status"] == "Skip" and p["skip_reason"] else ""
-                who.markdown(f"<b>{escape(p['name'])}</b> &nbsp;{type_badge(p['person_type'], person=True)} "
+                who.markdown(f"<b>{escape(p['name'])}</b> &nbsp;{type_badge(p['person_type'], person=True, role=p['role'])} "
                              f"{status_badge(p['status'])}{reason}{role}", unsafe_allow_html=True)
                 if btn.button("Open", key=f"open_person_{p['id']}", width="stretch",
                               on_click=open_person, args=(p["id"], p["status"] == "Skip")):

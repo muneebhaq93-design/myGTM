@@ -52,6 +52,7 @@ python -m gtm export-csv             # people, for Google Sheets
 python -m gtm discover               # the engine: find companies, people and fresh signals
 python -m gtm discover --no-search   # the same, spending no Tavily credits
 python -m gtm remove-funds           # remove SEC Form D funds and property companies (asks first)
+python -m gtm tidy-people            # people who aren't decision makers or over 2 per company (asks first)
 python -m gtm add-daily              # up to 20 new people join Today (the "Find new people" button)
 python -m gtm icebreaker "Jane Doe" # ice breakers for one person (--no-search, --refresh)
 python -m gtm check-keys             # test each free key in .env with one cheap call

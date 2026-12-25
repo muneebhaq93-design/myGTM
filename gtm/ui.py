@@ -178,13 +178,17 @@ def _badge(label: str, fg: str, bg: str) -> str:
     return f'<span class="gtm-badge" style="color:{fg};background:{bg}">{html.escape(label)}</span>'
 
 
-def type_badge(kind: str | None, person: bool = False) -> str:
-    """A company type from the active ICP profile, e.g. 'Agency' (or 'Agency owner' for a
-    person). Returns HTML for st.markdown(..., unsafe_allow_html=True)."""
+def type_badge(kind: str | None, person: bool = False, role: str | None = None) -> str:
+    """A company type from the active ICP profile, e.g. 'Agency'. For a person, the profile's
+    person label ('Agency owner') only if their OWN title says owner, founder or CEO; anyone
+    else gets the company type ('Agency'), so nobody is called an owner by assumption.
+    Returns HTML for st.markdown(..., unsafe_allow_html=True)."""
+    from . import match
     profile = profiles.active()
     keys = [t["key"] for t in profile["company_types"]]
     fg, bg = TYPE_COLOURS[keys.index(kind) % len(TYPE_COLOURS)] if kind in keys else GREY_BADGE
-    return _badge(profiles.type_label(profile, kind, person) or "Unknown", fg, bg)
+    as_person = person and match.is_top_level(role)
+    return _badge(profiles.type_label(profile, kind, as_person) or "Unknown", fg, bg)
 
 
 def text(html_text: str, *styles: str) -> str:

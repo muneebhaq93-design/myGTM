@@ -23,8 +23,8 @@ def test_shipped_example_is_the_owners_icp():
     assert p["signals"]["hiring"]["fresh_days"] == 30
     assert p["signals"]["funding"]["fresh_days"] == 183
     assert p["signals"]["new_service"]["fresh_days"] == 60
-    assert p["seniority"] == ["owner", "founder", "c_level", "vp", "head"]
-    assert p["functions"] == ["sales", "marketing", "growth", "revops"]
+    assert p["seniority"] == ["owner", "founder", "ceo", "vp", "head"] and p["max_people_per_company"] == 2
+    assert p["functions"] == ["sales", "growth", "marketing", "revops"]
 
 
 def test_every_preset_gives_a_usable_profile_once_it_has_a_company_type():
@@ -120,5 +120,5 @@ def test_cli_profile_commands(capsys, tmp_path, monkeypatch):
     out = capsys.readouterr().out
     assert "Agency (Agency owner): US, UK, Ireland, Netherlands, Nordics, Canada, UAE, 5-30 people (unknown size kept)" in out
     assert "SaaS (SaaS founder): US, up to 49 people (unknown size kept), bootstrapped/pre_seed" in out
-    assert "Seniority: owner, founder, c_level, vp, head; functions: sales, marketing, growth, revops" in out
+    assert "Seniority: owner, founder, ceo, vp, head; functions: sales, growth, marketing, revops" in out
     assert "Problems: none" in out

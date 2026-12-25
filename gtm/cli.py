@@ -254,6 +254,33 @@ def cmd_add_daily(args, conn, cfg):
     print(engine.tavily_line(engine.tavily_status(conn, cfg=cfg)))   # read again from your account
 
 
+def cmd_tidy_people(args, conn, cfg):
+    """Show (and with --yes do) the clean-up of saved people: decision makers by title only,
+    at most max_people_per_company per company. Nothing changes without --yes."""
+    plan = engine.tidy_people(conn)
+    labels = {"remove": "WOULD REMOVE", "keep": "KEPT (you already worked with them)", "retag": "BADGE CHANGES (kept)"}
+    for action in ("remove", "keep", "retag"):
+        rows = [r for r in plan if r["action"] == action]
+        if rows:
+            print(f"\n{labels[action]}: {len(rows)}")
+            for r in rows:
+                print(f"  {r['id']:>4}  {r['name']} ({r['role'] or '-'}) at {r['company']}: {r['why']}")
+    gone = [r for r in plan if r["action"] == "remove"]
+    if not gone:
+        print("Nobody to remove.")
+        return
+    if not args.yes:
+        print(f"\n{len(gone)} people would be removed. Nothing has changed. To do it: python -m gtm tidy-people --yes")
+        return
+    import shutil
+    from .db import DB_PATH
+    backup = DB_PATH.with_name("pipeline-backup-before-tidy-people.db")
+    shutil.copy(DB_PATH, backup)
+    for r in gone:
+        db.delete_person(conn, r["id"])
+    print(f"Removed {len(gone)} people. Badges change by themselves. A backup is in {backup}")
+
+
 def cmd_remove_funds(args, conn, cfg):
     """Remove SEC Form D companies that are funds, banks or property companies, with their people."""
     found = engine.non_operating_companies(conn)
@@ -378,6 +405,8 @@ def main(argv=None):
     ib.add_argument("person", help='Their id (see "people") or name')
     ib.add_argument("--no-search", action="store_true", help="Spend no Tavily credits (saved and free facts only)")
     ib.add_argument("--refresh", action="store_true", help="Search again for new public facts")
+    tp = sub.add_parser("tidy-people", help="Show who is not a decision maker or over the per-company limit")
+    tp.add_argument("--yes", action="store_true", help="Really remove them (a backup is made first)")
     rf = sub.add_parser("remove-funds", help="Remove SEC Form D funds, banks and property companies (asks first)")
     rf.add_argument("--yes", action="store_true", help="Really remove them (a backup is made first)")
     sub.add_parser("recheck-hiring", help="Remove job-ad signals whose job page is gone")
@@ -394,7 +423,7 @@ def main(argv=None):
         "import-csv": cmd_import_csv, "export-csv": cmd_export_csv,
         "add-company": cmd_add_company, "add-person": cmd_add_person,
         "delete-person": cmd_delete_person, "list": cmd_list, "people": cmd_people,
-        "discover": cmd_discover, "remove-funds": cmd_remove_funds, "icebreaker": cmd_icebreaker, "rescore": cmd_rescore, "add-daily": cmd_add_daily,
+        "discover": cmd_discover, "remove-funds": cmd_remove_funds, "tidy-people": cmd_tidy_people, "icebreaker": cmd_icebreaker, "rescore": cmd_rescore, "add-daily": cmd_add_daily,
         "check-keys": cmd_check_keys, "recheck-hiring": cmd_recheck_hiring,
         "profiles": cmd_profiles, "use-profile": cmd_use_profile, "show-profile": cmd_show_profile,
         "new-profile": cmd_new_profile,

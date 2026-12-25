@@ -132,7 +132,8 @@ def parse_news(results: list[dict], company: str) -> list[Signal]:
         text = f"{r.get('title', '')} {r.get('content', '')}"
         if company.lower() not in text.lower() or web.is_linkedin(r.get("url") or ""):
             continue
-        out.append(Signal(kind_of(text), (r.get("title") or "")[:200], r.get("url") or "", when,
+        # The kind comes from the title: a word like "webinar" deep in the snippet says nothing.
+        out.append(Signal(kind_of(r.get("title") or ""), (r.get("title") or "")[:200], r.get("url") or "", when,
                           detail=(r.get("content") or "")[:300], confidence="medium"))
     return out
 
