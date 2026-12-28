@@ -112,7 +112,7 @@ def test_define_icp_about_me_card_fills_and_saves(tmp_path, monkeypatch):
 # ---- 3. Decision makers by title, at most N per company ----------------------------------------
 
 def owner_rule():
-    return {**profiles.load("job-seeker-gtm-agencies-and-us-saas.yaml"), "seniority": ["owner", "founder", "ceo", "vp", "head"],
+    return {**profiles.load("example.yaml"), "seniority": ["owner", "founder", "ceo", "vp", "head"],
             "functions": ["sales", "growth"], "max_people_per_company": 2}
 
 

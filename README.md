@@ -1,85 +1,177 @@
 # My GTM
 
-A free, Clay-style table for going to market as one person: growing your LinkedIn network
-with your ICP. It works for job seekers, freelancers, service providers, writers and
-developers. Discovery is company-first; outreach is person-first.
+**My GTM is a free tool that finds the right people to network with on LinkedIn each day, based on
+fresh signals (hiring, funding, news), built with Claude Code.**
+It works like a Clay-style table for one person: describe who you want to meet, and every day it
+hands you a short list of decision makers with a dated reason to reach out now.
 
-1. **Describe your ICP** in a profile (`profiles/*.yaml`): which companies, regions, sizes,
-   decision-maker titles and signals count. Several profiles can be saved, one is active.
-   The shipped example is a job seeker's: GTM / outbound / Clay / B2B marketing agencies
-   (any country) and US SaaS companies under 50 people.
-2. **Enrich** them from free public sources. Every fact keeps its source link and a
-   confidence label (high / medium / low, set by simple rules, not AI).
-3. **Find people** (founders, CEOs, owners) and **signals** (funding, hiring, news...).
-4. Every day, **20 new people** join a permanent, growing list. You send connection
-   requests by hand, and for the few you want to talk to you can generate ice breakers.
+![Today page](docs/screenshot-today.png)
 
-It never scrapes or fetches LinkedIn. You do every LinkedIn action yourself.
+## Who it's for
 
-## Install
+Anyone going to market by networking with their ICP (ideal customer profile):
 
-1. **Install Python 3.11 or newer** from [python.org](https://www.python.org/downloads/)
-   (on Windows, tick "Add Python to PATH").
-2. **Get the code**:
+- **Job seekers** who want to meet founders and hiring leaders before a role is posted
+- **Freelancers and service providers** looking for clients who just raised, hired or launched
+- **Writers, developers and consultants** building a network in a niche
+
+Nothing about one person's ICP is hard-coded. Who you target lives in a profile you edit on the
+**Define ICP** page; the example profile targets GTM agencies and small US SaaS companies.
+
+## Why it's different
+
+- **Zero spend.** It runs on your own Claude plan (through Claude Code) and free sources, plus
+  Tavily's free tier (1,000 credits a month). Anything that may spend a credit says so first, and
+  there's always a free way.
+- **Signal-based.** Every person comes with a dated reason to reach out (raised money, hiring,
+  launched something, in the news). No real date on the source means no signal, and fresher
+  signals score higher.
+- **No LinkedIn scraping.** It never opens or fetches linkedin.com, uses no LinkedIn APIs,
+  cookies or browser automation. It shows a Google search link instead.
+- **A human sends every message.** The tool researches, suggests and reminds. You connect,
+  comment and message by hand.
+- **Every fact has a source.** Each enriched fact keeps its link and a confidence label
+  (high / medium / low) set by plain rules, never by AI.
+
+## Features (built and working today)
+
+| Feature | What it does |
+|---|---|
+| **Setup page** | Checks that Claude Code is installed and signed in, saves your free keys to `.env` and tests each one |
+| **Define ICP** | Sales Navigator-style filters (size, regions, industry, funding stage, raised in the last X months, hiring now, founded year, tech stack, seniority, function). Describe your ICP in plain English and Claude fills the filters; you adjust them |
+| **About me** | Six short fields (what you do, what you want, topics, topics to stay away from, proof, tone); "Fill with Claude" drafts them |
+| **Signal library** | Every signal and source the tool can really fetch, with how fresh it must be and how many points it's worth. Claude suggests which to tick for your ICP |
+| **Find new people** | One button adds up to 20 new decision makers to Today, best score first, and says beforehand whether it may spend Tavily credits |
+| **Today** | The people added today, follow-ups due, and earlier people you haven't contacted yet |
+| **People** | Your permanent list: status, notes, follow-up dates, history and sources for each person |
+| **Companies** | Every company found, with its score, signals, facts and people |
+| **Not a fit** | One click with a reason (wrong size, wrong region...). That person is never suggested again |
+| **Ice breakers** | For one person at a time: gathers public facts (company pages, web search, saved signals), then Claude writes 3-5 ice breakers from your About me angle. Each one cites its source, and plain-code checks drop any line with a number or name that isn't in its fact |
+| **Demo mode** | `python -m gtm demo` opens the dashboard on a made-up dataset |
+
+### Screenshots
+
+| Today | People | Companies |
+|---|---|---|
+| ![Today](docs/screenshot-today.png) | ![People](docs/screenshot-people.png) | ![Companies](docs/screenshot-companies.png) |
+
+| Define ICP | Ice breakers | Setup |
+|---|---|---|
+| ![Define ICP](docs/screenshot-define-icp.png) | ![Ice breakers](docs/screenshot-icebreakers.png) | ![Setup](docs/screenshot-setup.png) |
+
+## Quick start (Windows)
+
+1. **Install Python 3.13** from [python.org](https://www.python.org/downloads/) and tick
+   "Add Python to PATH". Install [Git](https://git-scm.com/download/win) too.
+2. **Get the code and install what it needs** (in PowerShell):
    ```powershell
-   git clone https://github.com/muneebhaq93-design/myGTM.git my-gtm
-   cd my-gtm
-   ```
-3. **Install what it needs**:
-   ```powershell
+   git clone https://github.com/muneebhaq93-design/myGTM.git
+   cd myGTM
    python -m pip install -r requirements.txt
    ```
-4. **Start it**:
+3. **Try the demo**. This builds a made-up dataset and opens the dashboard in your browser:
+   ```powershell
+   python -m gtm demo
+   ```
+   Every company and person in it is invented. Nothing is searched and no key is needed.
+   Press `Ctrl+C` in PowerShell to stop it.
+4. **Use it for real**:
    ```powershell
    streamlit run app.py
    ```
-5. The **Setup** page opens and does the rest: it checks Claude Code, saves your free keys to
-   `.env` (Tavily recommended; SEC email and Companies House optional) and tests them. Then
-   **Define ICP** helps you say who you want to meet.
+   The **Setup** page opens first. It checks [Claude Code](https://claude.com/claude-code)
+   (needed for "Fill with Claude" and ice breakers) and saves your free keys to `.env`. Tavily is
+   recommended; an SEC contact email and a UK Companies House key are optional. Then go to
+   **Define ICP** to say who you want to meet, and press **Find new people** on Today.
 
-## Commands
+## Free data sources and their limits
+
+| Source | What it gives | Key | Limit |
+|---|---|---|---|
+| Greenhouse, Lever, Ashby job boards | Open roles with their publish date (hiring signal) | none | Public JSON; only boards that match the company are used |
+| Funding news RSS (TechCrunch, tech.eu and others) | Companies that just raised, with the date | none | Only what the feeds publish |
+| SEC EDGAR Form D | US companies that filed a raise, with executive officers | your contact email | SEC fair-access rules (a contact email, polite request rate) |
+| Y Combinator company list | YC startups, batch, team size | none | Public list |
+| Hacker News "Who is hiring" | Startups hiring this month | none | Monthly thread |
+| Clay and HubSpot partner directories | Agencies by specialism | none / Tavily | HubSpot uses up to 4 Tavily credits per run |
+| UK Companies House | Incorporations and director changes | free key | Only needed for UK targets |
+| OpenStreetMap (Overpass) | Local businesses and new openings | none | Fair use; data © OpenStreetMap contributors |
+| Company websites | About, Team, Blog and Careers pages, tools used | none | Read politely, never linkedin.com |
+| Tavily web search | People, news, interviews, podcasts | free key | 1,000 credits a month; capped per run and per ice breaker (3) |
+| Claude (via Claude Code) | Filling filters, About me and ice breakers | your plan | Your plan's usage limit. It says "try again later" instead of failing |
+
+## How it works
+
+1. **Profile.** Your ICP profile (`profiles/*.yaml`) says which companies, regions, sizes, titles
+   and signals count.
+2. **Discover.** The engine (`gtm/engine.py`) reads the free sources, keeps only companies that
+   fit, and never adds the same company twice (same domain or name).
+3. **Enrich and score.** Company pages, job boards and filings add facts and dated signals. Each
+   company gets a 0-100 score from its fit and how fresh its signals are.
+4. **People.** It keeps only decision makers by a title from a source, at most 2 per company,
+   best title first. It never guesses an email.
+5. **Today.** "Find new people" adds up to 20 of them, and you take it from there.
+
+The plain-language guide to every page and rule is in [HOW_IT_WORKS.md](HOW_IT_WORKS.md), and the
+build story is in [BUILD_LOG.md](BUILD_LOG.md). Tests: `python -m pytest -q`. They use fake
+answers only and never touch the internet, your keys, Claude or your real database.
+
+<details>
+<summary>All commands</summary>
 
 ```powershell
-python -m gtm fetch-funding          # read funding news feeds in config.yaml
-python -m gtm fetch-jobs             # check job boards listed in config.yaml
-python -m gtm check-dates            # check each signal's date against its source page
-python -m gtm add-company "Acme" --type agency --country UK --headcount 12
-python -m gtm add-person "Acme" "Jane Doe" --role Founder
-python -m gtm list                   # companies
-python -m gtm people                 # people, newest first (shows each person's id)
-python -m gtm delete-person 12       # delete a person and everything about them
-python -m gtm export-csv             # people, for Google Sheets
+python -m gtm demo                   # made-up data, opens the dashboard (--build-only: just build it)
 python -m gtm discover               # the engine: find companies, people and fresh signals
 python -m gtm discover --no-search   # the same, spending no Tavily credits
-python -m gtm remove-funds           # remove SEC Form D funds and property companies (asks first)
-python -m gtm tidy-people            # people who aren't decision makers or over 2 per company (asks first)
 python -m gtm add-daily              # up to 20 new people join Today (the "Find new people" button)
-python -m gtm icebreaker "Jane Doe" # ice breakers for one person (--no-search, --refresh)
+python -m gtm icebreaker "Jane Doe"  # ice breakers for one person (--no-search, --refresh)
+python -m gtm people                 # people, newest first (shows each person's id)
+python -m gtm delete-person 12       # delete a person and everything about them
+python -m gtm list                   # companies
+python -m gtm add-company "Acme" --type agency --country UK --headcount 12
+python -m gtm add-person "Acme" "Jane Doe" --role Founder
+python -m gtm import-csv my.csv      # import companies and founders from a CSV
+python -m gtm export-csv             # people, for Google Sheets
 python -m gtm check-keys             # test each free key in .env with one cheap call
+python -m gtm check-dates            # check each signal's date against its source page
 python -m gtm rescore                # score every company again with the active profile
 python -m gtm recheck-hiring         # remove job-ad signals whose job page is gone
+python -m gtm tidy-people            # people who aren't decision makers or over the limit (asks first)
+python -m gtm remove-funds           # remove SEC Form D funds and property companies (asks first)
 python -m gtm profiles               # saved ICP profiles (* = active)
 python -m gtm show-profile           # what the active profile says, and any problems
 python -m gtm use-profile my-file.yaml
 python -m gtm new-profile "SEO for dentists" --goal service_provider
-python -m pytest -q                  # run tests
 ```
+</details>
 
-Free keys (optional) go in `.env`: the Setup page saves them for you, or copy `.env.example`
-and fill in Tavily, your SEC contact email and (only for UK targets) Companies House. A
-missing key just skips that source. Anything that may spend Tavily credits says so before it
-runs.
+## Personal data and GDPR
+
+- **Only what outreach needs**: a person's name, role, company, the public signals and facts
+  behind them (each with its source), a LinkedIn link only if you paste it, and your own notes.
+  It never collects or guesses emails or phone numbers.
+- **It stays on your computer** in one file, `data/pipeline.db`, which git ignores. Your keys
+  (`.env`) and your own profiles are ignored too.
+- **Delete anyone on request**: the **Delete this person** button on the People page, or
+  `python -m gtm delete-person <id>`, removes them with their notes, facts, research, ice
+  breakers and history.
+- **You're responsible for your own lawful basis** (for example, legitimate interest under
+  GDPR) for keeping and using data about the people you contact, and for following LinkedIn's
+  terms when you contact them.
+
+## Roadmap
+
+- Fine-tuning: better scoring, signal weights and ice breaker quality from real use
+- UI polish: faster pages, clearer layouts and small quality-of-life fixes
 
 ## Credits
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available
-under the Open Database License (ODbL). My GTM reads it through the free Overpass API.
+under the Open Database License (ODbL), read through the free Overpass API.
 
-## Privacy (GDPR)
+## About
 
-My GTM keeps only what outreach needs: a person's name, role, company, a LinkedIn link,
-the public signals and facts behind them (with sources), and your own notes. It does not
-collect emails or phone numbers and never guesses them. All data stays in one file on your
-computer (`data/pipeline.db`), which is never committed to git. If someone asks to be
-removed, delete them with the "Delete this person" button or
-`python -m gtm delete-person <id>`; this removes their notes, facts and history too.
+Built by Muneeb Haq with [Claude Code](https://claude.com/claude-code):
+[linkedin.com/in/muneeb-haq-gtm](https://www.linkedin.com/in/muneeb-haq-gtm/)
+
+Licensed under the [MIT License](LICENSE).

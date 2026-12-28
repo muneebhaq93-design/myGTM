@@ -4,7 +4,7 @@ A free, Clay-style table for how ONE person goes to market by networking with th
 job seekers, freelancers, service providers, writers, developers. Who to target lives in an
 ICP profile (`profiles/*.yaml`, one active); **nothing about any one person's ICP is
 hard-coded** (no company types, regions, titles or keywords in the code). The shipped example
-is the owner's (job seeker): GTM/outbound/Clay/B2B marketing agencies of 5-30 people in the
+(`profiles/example.yaml`, the only profile in git) is a job seeker's: GTM/outbound/Clay/B2B marketing agencies of 5-30 people in the
 US, UK, Ireland, Netherlands, Nordics, Canada or UAE, plus US
 SaaS founders under 50 people, funded or bootstrapped. Discovery is company-first, outreach is
 person-first: new people join a permanent list (never removed, only marked Skip). Every
@@ -38,7 +38,13 @@ enriched fact keeps its source URL and a code-set confidence label.
 - `gtm/sources/ats.py` job board fetchers; `gtm/sources/funding.py` funding RSS parser; `gtm/sources/pages.py` source publish dates
 - `gtm/queries.py` the lists and numbers pages show (tested without Streamlit)
 - `gtm/profiles.py` ICP profiles: goal presets, load/save/validate, the active profile;
-  `profiles/*.yaml` the saved profiles, `profiles/active.txt` which one is in use
+  `profiles/*.yaml` the saved profiles, `profiles/active.txt` which one is in use. Git ignores every
+  profile except `profiles/example.yaml` (the owner's own profile and About me stay private); tests
+  load `example.yaml`, never the owner's file
+- `gtm/demo.py` demo mode (`python -m gtm demo`): builds `data/demo/run/demo.db` from the made-up
+  `data/demo/*.csv` (dates as "days ago") with the example profile and an empty `.env`, then opens the
+  dashboard with `MYGTM_DEMO=1` (`config.DEMO` points `db.DB_PATH`, `profiles.PROFILES_DIR` and
+  `env.ENV_FILE` at that folder; Find new people never searches). Never opens `data/pipeline.db`
 - `gtm/engine.py` the engine run; `gtm/match.py` fit / decision maker / freshness / score rules;
   `gtm/sources/` yc, clay, hubspot, sec, hn, ats, funding, companies_house, tavily, site (company
   pages), web (safe fetching); `gtm/env.py` reads free keys from `.env` (see `.env.example`)
@@ -143,7 +149,7 @@ enriched fact keeps its source URL and a code-set confidence label.
 - Create a profile from scratch or from a goal preset, edit any profile, save it, make it active.
 - A new user with no profile lands on this page first.
 - The plain-English box fills the filters via `claude -p` (the owner's plan, no API key); the
-  user adjusts them by hand before saving. The owner's profile is only the shipped example.
+  user adjusts them by hand before saving. The example profile is only the shipped example.
 
 ## Ice breaker rules (Step 5 must follow these)
 - Runs **only** when the owner presses ▶ on one person (never automatically, never in bulk),
@@ -175,7 +181,13 @@ enriched fact keeps its source URL and a code-set confidence label.
 - Thin facts = fewer lines and a "thin" note.
 - `db.delete_person` removes their ice breakers and research (ON DELETE CASCADE).
 
+## Public repo rules
+- Never commit real data: `*.db`, everything in `data/` except `data/demo/`, `.env`, the owner's
+  profiles, exports. Demo and test data are made up (fake names, `example.com` domains, no emails or
+  LinkedIn links); test fixtures never use real people or companies from the owner's research.
+
 ## Commands
+- Demo: `python -m gtm demo` (made-up data; `--build-only` just builds it)
 - Install: `python -m pip install -r requirements.txt`
 - Tests: `python -m pytest -q`
 - Dashboard: `streamlit run app.py`

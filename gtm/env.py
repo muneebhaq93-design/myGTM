@@ -2,9 +2,9 @@
 never committed). See .env.example for the names. A missing key just skips that source."""
 import os
 
-from .config import ROOT
+from .config import DEMO, DEMO_RUN, ROOT
 
-ENV_FILE = ROOT / ".env"
+ENV_FILE = DEMO_RUN / ".env" if DEMO else ROOT / ".env"   # demo mode: an empty one, no keys
 
 
 def key(name: str) -> str:

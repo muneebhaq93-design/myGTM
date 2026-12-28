@@ -1,0 +1,31 @@
+company,kind,title,detail,url,days_ago,source
+Brightpath Outbound,hiring,Hiring GTM Engineer,Job ad on their careers page,https://jobs.example.com/brightpath/gtm-engineer,3,demo
+Brightpath Outbound,client_win,New client: a UK payroll software company,Case study on their blog,https://brightpath.example.com/blog/payroll-case-study,12,demo
+Clayworks Studio,new_service,Launched a Clay enrichment audit,New service page,https://clayworks.example.com/services/audit,6,demo
+Northstar RevOps,hiring,Hiring RevOps Consultant,Job ad on their careers page,https://jobs.example.com/northstar/revops-consultant,8,demo
+Pipeline Pilots,news,Named a top lead generation agency in Canada,Industry list,https://news.example.com/top-agencies-canada,20,demo
+Fjord Growth,founder_posts,Posts about outbound in the Nordics,Weekly posts by the founder,https://fjordgrowth.example.com/blog,5,demo
+Dune Demand,client_win,New client: a Dubai logistics platform,Announcement on their site,https://dunedemand.example.com/news/logistics-client,15,demo
+Tulip GTM,hiring,Hiring Clay Specialist,Job ad on their careers page,https://jobs.example.com/tulip/clay-specialist,2,demo
+Maple Signal Co,news,Opened a second office in Toronto,Press release,https://news.example.com/maple-signal-toronto,25,demo
+Harbor Partners,new_service,Launched HubSpot onboarding in 30 days,New service page,https://harborpartners.example.com/onboarding,9,demo
+Lantern Leads,news,Spoke at a small agency meetup,Event page,https://events.example.com/agency-meetup,40,demo
+Quill and Quota,hiring,Hiring SDR Team Lead,Job ad on their careers page,https://jobs.example.com/quill/sdr-lead,10,demo
+Summit RevOps,client_win,New client: a 300-person HR software company,Case study,https://summitrevops.example.com/case-studies/hr,18,demo
+Copperline Growth,founder_posts,Posts about fintech growth loops,Founder's blog,https://copperline.example.com/blog,7,demo
+Atlas Outbound,hiring,Hiring Outbound Strategist,Job ad on their careers page,https://jobs.example.com/atlas/outbound-strategist,4,demo
+Birchway Marketing,news,Rebranded to focus on B2B services,Blog post,https://birchway.example.com/blog/rebrand,30,demo
+Glacier GTM,new_service,Launched a GTM sprint for seed-stage SaaS,New service page,https://glaciergtm.example.com/sprint,3,demo
+Ledgerly,funding,$4M seed,Funding announcement,https://news.example.com/ledgerly-seed,21,demo
+Ledgerly,hiring,Hiring Founding Account Executive,Job ad on their careers page,https://jobs.example.com/ledgerly/founding-ae,5,demo
+Shiplane,funding,$1.5M pre-seed,Funding announcement,https://news.example.com/shiplane-pre-seed,35,demo
+Formwise,funding,$12M Series A,Funding announcement,https://news.example.com/formwise-series-a,50,demo
+Formwise,hiring,Hiring Head of Revenue Operations,Job ad on their careers page,https://jobs.example.com/formwise/head-of-revops,6,demo
+Quotient Labs,news,Launched a public pricing API,Product blog,https://quotientlabs.example.com/blog/api,22,demo
+Rosterly,funding,$3M seed,Funding announcement,https://news.example.com/rosterly-seed,70,demo
+Beaconly,funding,$15M Series A,Funding announcement,https://news.example.com/beaconly-series-a,100,demo
+Beaconly,hiring,Hiring Sales Operations Manager,Job ad on their careers page,https://jobs.example.com/beaconly/sales-ops,12,demo
+Tidepool Analytics,founder_posts,Posts about building in public,Founder's blog,https://tidepool.example.com/blog,9,demo
+Crateflow,funding,$5M seed,Funding announcement,https://news.example.com/crateflow-seed,10,demo
+Notchbase,funding,$2M pre-seed,Funding announcement,https://news.example.com/notchbase-pre-seed,4,demo
+Notchbase,hiring,Hiring Founding GTM Lead,Job ad on their careers page,https://jobs.example.com/notchbase/founding-gtm,2,demo

@@ -12,6 +12,7 @@ from html import escape
 import streamlit as st
 
 from gtm import db, engine, panels, profiles, queries
+from gtm.config import DEMO
 from gtm.ui import apply_theme, card, icebreaker_button, page_header, stat_card, text, type_badge
 
 apply_theme()
@@ -174,14 +175,17 @@ pressed = go.button("Find new people", type="primary", icon=":material/person_se
 cost = ("Free: enough people are already found." if waiting >= 20 else
         f"Only {waiting} found and waiting, so it will search. "
         + (f"**This may spend up to {spend} Tavily credits.**" if spend else "No Tavily credits will be spent."))
+if DEMO:
+    cost = f"Demo mode: adds the {waiting} made-up people waiting; nothing is searched."
 info.caption(f"Adds up to 20 new people, best first. {cost} "
              f"Tavily this month: {engine.tavily_used_text(cached)} of {cached['limit']} used, "
              f"{left} left for My GTM{source_note}.")
 if pressed:
     with st.status("Finding new people…", expanded=True) as status:
-        if waiting < 20:
+        if waiting < 20 and not DEMO:
             st.write(f"{waiting} found earlier. Searching for more; this can take a few minutes.")
-        result = engine.find_new_people(conn, tavily_on=not no_credits)
+        # Demo mode never searches: it only adds the made-up people who are waiting.
+        result = engine.find_new_people(conn, tavily_on=not no_credits, search=not DEMO)
         status.update(label=f"{len(result.people)} new people added to Today", state="complete")
     st.session_state.pop("tavily_status", None)   # read the real count again after the press
     st.session_state["last_find"] = {

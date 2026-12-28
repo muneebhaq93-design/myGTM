@@ -5,7 +5,7 @@ TODAY = "2026-12-23"
 
 
 def mine():
-    return profiles.load("job-seeker-gtm-agencies-and-us-saas.yaml")
+    return profiles.load("example.yaml")
 
 
 def agency(**over):

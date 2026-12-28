@@ -1,6 +1,8 @@
-streamlit>=1.40
-pandas>=2.0
-requests>=2.31
-feedparser>=6.0
-PyYAML>=6.0
-pytest>=8.0
+# Pinned to the versions My GTM is built and tested with (Python 3.13).
+# Install with:  python -m pip install -r requirements.txt
+streamlit==1.68.0     # the dashboard
+pandas==3.1.2         # tables on the pages
+requests==2.34.2      # fetching free public sources
+feedparser==6.0.14    # funding news RSS feeds
+PyYAML==6.0.4         # ICP profiles, config and the signal library
+pytest==9.2.0         # the tests

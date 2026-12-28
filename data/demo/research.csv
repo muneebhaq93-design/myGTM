@@ -1,0 +1,4 @@
+person,kind,title,detail,url,days_ago,source
+Ada Placeholder,post,Why we stopped sending 1000 emails a day,"Ada wrote that Brightpath cut daily sends and doubled reply rates by researching each account first.",https://brightpath.example.com/blog/fewer-emails,6,company_pages
+Ada Placeholder,podcast,Outbound that does not feel like spam (podcast),"Ada talks about hiring their first GTM engineer to build Clay tables for every client.",https://podcast.example.com/episodes/ada-placeholder,20,tavily
+Cara Demo,interview,Ledgerly's founder on the month-end close,"Cara says accountants lose four days every month to manual close work and that Ledgerly started as a spreadsheet.",https://news.example.com/ledgerly-interview,18,tavily

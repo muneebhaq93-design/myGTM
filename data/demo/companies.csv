@@ -1,0 +1,26 @@
+name,website,company_type,country,headcount,founded_year,funding_status,last_funding,tech_stack,what_they_do,found_days_ago
+Brightpath Outbound,https://brightpath.example.com,agency,UK,14,2019,bootstrapped,,"HubSpot, Clay",An outbound agency that books meetings for B2B software teams,20
+Clayworks Studio,https://clayworks.example.com,agency,US,9,2022,bootstrapped,,"Clay, Smartlead",A Clay agency building enrichment and outbound workflows,18
+Northstar RevOps,https://northstar-revops.example.com,agency,Ireland,12,2018,bootstrapped,,"HubSpot, Salesforce",A RevOps consultancy for scaling B2B teams,18
+Pipeline Pilots,https://pipelinepilots.example.com,agency,Canada,22,2017,bootstrapped,,HubSpot,A lead generation agency for SaaS companies,15
+Fjord Growth,https://fjordgrowth.example.com,agency,Sweden,8,2021,bootstrapped,,"Clay, HubSpot",A growth agency for Nordic B2B startups,15
+Dune Demand,https://dunedemand.example.com,agency,UAE,18,2020,bootstrapped,,Salesforce,A demand generation agency for B2B companies in the Gulf,14
+Tulip GTM,https://tulipgtm.example.com,agency,Netherlands,7,2023,bootstrapped,,Clay,A GTM engineering agency that builds outbound systems,12
+Maple Signal Co,https://maplesignal.example.com,agency,Canada,25,2016,bootstrapped,,HubSpot,A B2B marketing agency for software and services firms,12
+Harbor Partners,https://harborpartners.example.com,agency,US,16,2015,bootstrapped,,HubSpot,A HubSpot solutions partner for mid-market teams,10
+Lantern Leads,https://lanternleads.example.com,agency,UK,6,2024,bootstrapped,,"Clay, Instantly",A lead generation agency for agencies and consultancies,10
+Quill and Quota,https://quillquota.example.com,agency,US,11,2020,bootstrapped,,Salesforce,A sales agency running outbound for early-stage startups,9
+Summit RevOps,https://summitrevops.example.com,agency,US,28,2014,bootstrapped,,"Salesforce, HubSpot",A RevOps agency for B2B companies with 50-500 people,8
+Copperline Growth,https://copperline.example.com,agency,Ireland,10,2021,bootstrapped,,HubSpot,A growth agency for fintech and SaaS,7
+Atlas Outbound,https://atlasoutbound.example.com,agency,Netherlands,19,2019,bootstrapped,,"Clay, HubSpot",An outbound agency for European SaaS,6
+Birchway Marketing,https://birchway.example.com,agency,UK,13,2018,bootstrapped,,HubSpot,A B2B marketing agency for professional services,5
+Glacier GTM,https://glaciergtm.example.com,agency,Norway,8,2022,bootstrapped,,Clay,A GTM agency for Nordic software companies,4
+Ledgerly,https://ledgerly.example.com,saas,US,24,2022,funded,$4M seed,HubSpot,B2B software that automates month-end close for accountants,16
+Shiplane,https://shiplane.example.com,saas,US,12,2024,funded,$1.5M pre-seed,,Developer tools for testing deployments before they ship,14
+Formwise,https://formwise.example.com,saas,US,35,2020,funded,$12M Series A,Salesforce,SaaS for building approval forms and workflows,11
+Quotient Labs,https://quotientlabs.example.com,saas,US,9,2021,bootstrapped,,,An API for pricing and quoting in B2B software,9
+Rosterly,https://rosterly.example.com,saas,US,18,2023,funded,$3M seed,HubSpot,SaaS for scheduling shift workers in clinics,8
+Beaconly,https://beaconly.example.com,saas,US,41,2019,funded,$15M Series A,"Salesforce, Outreach",B2B software that tracks product usage for sales teams,6
+Tidepool Analytics,https://tidepool.example.com,saas,US,6,2023,bootstrapped,,,Software that turns support tickets into product insights,5
+Crateflow,https://crateflow.example.com,saas,US,27,2022,funded,$5M seed,HubSpot,SaaS for warehouse teams to plan pick routes,3
+Notchbase,https://notchbase.example.com,saas,US,15,2024,funded,$2M pre-seed,,Developer tools for database migrations,2

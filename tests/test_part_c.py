@@ -27,12 +27,12 @@ def test_waiting_people_come_first_and_no_search_is_spent(tmp_path, monkeypatch)
     conn = db.connect(tmp_path / "t.db")
     setup_waiting(conn)
     monkeypatch.setattr(engine, "run", lambda *a, **k: pytest.fail("should not search when enough are waiting"))
-    result = engine.find_new_people(conn, profiles.load("job-seeker-gtm-agencies-and-us-saas.yaml"), today=TODAY)
+    result = engine.find_new_people(conn, profiles.load("example.yaml"), today=TODAY)
     assert len(result.people) == 20 and result.from_waiting == 20 and not result.searched
     on_today = [r[0] for r in conn.execute("SELECT name FROM people WHERE date_added = ?", (TODAY,))]
     assert len(on_today) == 20 and "Skipped Person" not in on_today and "Elsewhere Person" not in on_today
     # Pressing again adds the next ones (any number of presses a day); the rest only.
-    again = engine.find_new_people(conn, profiles.load("job-seeker-gtm-agencies-and-us-saas.yaml"),
+    again = engine.find_new_people(conn, profiles.load("example.yaml"),
                                    search=False, today=TODAY)
     assert len(again.people) == 5
 
@@ -49,7 +49,7 @@ def test_search_runs_only_when_not_enough_are_waiting(tmp_path, monkeypatch):
         return r
 
     monkeypatch.setattr(engine, "run", fake_run)
-    result = engine.find_new_people(conn, profiles.load("job-seeker-gtm-agencies-and-us-saas.yaml"), today=TODAY)
+    result = engine.find_new_people(conn, profiles.load("example.yaml"), today=TODAY)
     assert result.from_waiting == 3 and result.searched and len(result.people) == 5
     assert result.run.tavily_used == 4
 
@@ -134,10 +134,10 @@ def test_define_icp_page_fill_adjust_save(temp_profiles, monkeypatch):
 
 
 def test_define_icp_edits_the_shipped_example_without_breaking_it(temp_profiles):
-    shutil.copy(ROOT / "profiles" / "job-seeker-gtm-agencies-and-us-saas.yaml", temp_profiles)
+    shutil.copy(ROOT / "profiles" / "example.yaml", temp_profiles)
     at = AppTest.from_file(str(ROOT / "views" / "define_icp.py"), default_timeout=30).run()
     assert not at.exception and not at.warning                    # it loads with no problems
     next(b for b in at.button if b.label == "Save").click().run()
-    again = profiles.load("job-seeker-gtm-agencies-and-us-saas.yaml", temp_profiles)
-    original = profiles.load("job-seeker-gtm-agencies-and-us-saas.yaml")
+    again = profiles.load("example.yaml", temp_profiles)
+    original = profiles.load("example.yaml")
     assert again["company_types"] == original["company_types"] and again["signals"] == original["signals"]

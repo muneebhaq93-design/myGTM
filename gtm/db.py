@@ -15,9 +15,10 @@ from datetime import date, datetime
 from pathlib import Path
 
 from . import clean, library
-from .config import ROOT
+from .config import DEMO, DEMO_RUN, ROOT
 
-DB_PATH = ROOT / "data" / "pipeline.db"
+# Your real database, or the made-up one in demo mode (see gtm/demo.py).
+DB_PATH = DEMO_RUN / "demo.db" if DEMO else ROOT / "data" / "pipeline.db"
 
 # Company and person TYPES are not listed here: they come from your ICP profile
 # (gtm/profiles.py), so nothing about one person's ICP is built into the code.

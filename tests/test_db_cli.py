@@ -13,7 +13,7 @@ def use_temp_db(tmp_path, monkeypatch):
 
 def test_import_csv_makes_companies_people_and_facts(tmp_path, monkeypatch):
     conn = use_temp_db(tmp_path, monkeypatch)
-    cli.main(["import-csv", "data/seed_companies.csv"])
+    cli.main(["import-csv", "tests/fixtures/sample_companies.csv"])
     names = [r["name"] for r in conn.execute("SELECT name FROM companies")]
     assert "Lumenfold" in names and len(names) == 9
 
@@ -35,12 +35,12 @@ def test_import_csv_makes_companies_people_and_facts(tmp_path, monkeypatch):
 
     # Facts keep their source; a guessed company type is low confidence.
     facts = {f["field"]: f for f in db.facts_for(conn, lumenfold["id"])}
-    assert facts["country"]["source_url"].startswith("https://betakit.com")
+    assert facts["country"]["source_url"].startswith("https://news.example")
     assert facts["country"]["confidence"] == "medium"
     assert facts["company_type"]["confidence"] == "low"
 
     # Importing twice never adds duplicates.
-    cli.main(["import-csv", "data/seed_companies.csv"])
+    cli.main(["import-csv", "tests/fixtures/sample_companies.csv"])
     assert conn.execute("SELECT COUNT(*) FROM people").fetchone()[0] == 12  # 13 before the Bramblewick fix
 
 

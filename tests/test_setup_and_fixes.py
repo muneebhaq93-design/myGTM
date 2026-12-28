@@ -61,7 +61,7 @@ def test_no_search_runs_spend_nothing_and_say_so_first(tmp_path, monkeypatch, ca
     from gtm import cli
     conn = db.connect(tmp_path / "t.db")
     monkeypatch.setattr(env, "key", lambda name: "tvly-test")
-    p = profiles.load("job-seeker-gtm-agencies-and-us-saas.yaml")
+    p = profiles.load("example.yaml")
     assert engine.may_spend(p, {}) == 25 and engine.may_spend(p, {}, tavily_on=False) == 0
     free = engine.without_tavily(p)
     assert not free["sources"]["tavily"] and not free["sources"]["hubspot_partners"] and p["sources"]["tavily"]
@@ -176,7 +176,7 @@ def test_programs_and_outside_connections_fail_at_once():
 
 def test_a_profile_is_read_once_and_each_caller_gets_its_own_copy(tmp_path):
     import shutil
-    shutil.copy(ROOT / "profiles" / "job-seeker-gtm-agencies-and-us-saas.yaml", tmp_path / "p.yaml")
+    shutil.copy(ROOT / "profiles" / "example.yaml", tmp_path / "p.yaml")
     a = profiles.load("p.yaml", tmp_path)
     a["company_types"][0]["regions"].append("Mars")              # changing my copy...
     b = profiles.load("p.yaml", tmp_path)

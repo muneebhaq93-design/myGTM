@@ -6,7 +6,7 @@ TODAY = "2026-12-23"
 
 
 def profile():
-    p = profiles.load("job-seeker-gtm-agencies-and-us-saas.yaml")
+    p = profiles.load("example.yaml")
     p["sources"] = {k: False for k in p["sources"]}   # no website / Tavily look-ups in the test
     return p
 

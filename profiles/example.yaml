@@ -1,0 +1,200 @@
+# My GTM ICP profile. Edit on the Define ICP page or by hand (see HOW_IT_WORKS.md).
+name: 'Example: job seeker targeting GTM agencies and US SaaS'
+goal: job_seeker
+description: Example profile. A job seeker who wants a GTM / RevOps role and wants to meet the owners
+  of GTM, outbound, Clay and B2B marketing agencies with 5-30 people in the US, UK, Ireland, the Netherlands,
+  the Nordics, Canada or the UAE, and the founders of small US SaaS companies (under 50 people, funded
+  or bootstrapped).
+about_me:
+  what_i_do: 'RevOps specialist (example): CRM clean-up and outbound workflows for B2B teams'
+  what_i_want: A GTM / RevOps role; to learn from agency owners and SaaS founders
+  topics:
+  - Outbound workflows
+  - CRM hygiene
+  - Lead routing
+  - Marketing automation
+  stay_away:
+  - Legal and tax questions
+  - Deep engineering topics
+  proof:
+  - 'Example: rebuilt the CRM pipeline of a 20-person agency'
+  tone: casual
+company_types:
+- key: agency
+  label: Agency
+  person_label: Agency owner
+  business_type: agency
+  keywords:
+  - gtm agency
+  - gtm engineering agency
+  - gtm engineering
+  - outbound agency
+  - clay agency
+  - clay solutions partner
+  - hubspot solutions partner
+  - b2b marketing agency
+  - lead generation agency
+  - demand generation agency
+  - growth agency
+  - revops agency
+  - revops consultancy
+  - sales agency
+  - marketing agency
+  regions:
+  - US
+  - UK
+  - Ireland
+  - Netherlands
+  - Nordics
+  - Canada
+  - UAE
+  headcount_min: 5
+  headcount_max: 30
+  include_unknown_size: true
+  funding_stages:
+  - bootstrapped
+  - pre_seed
+  - seed
+  - series_a
+  - series_b
+  - series_c_plus
+  - funded_other
+  - unknown
+  raised_within_months: null
+  hiring_now: false
+  founded_from: null
+  founded_to: null
+  tech_stack: []
+  osm_tags: []
+- key: saas
+  label: SaaS
+  person_label: SaaS founder
+  business_type: startup
+  keywords:
+  - saas
+  - software
+  - b2b software
+  - developer tools
+  - devtools
+  - api
+  - technology
+  regions:
+  - US
+  headcount_min: null
+  headcount_max: 49
+  include_unknown_size: true
+  funding_stages:
+  - bootstrapped
+  - pre_seed
+  - seed
+  - series_a
+  - series_b
+  - series_c_plus
+  - funded_other
+  raised_within_months: null
+  hiring_now: false
+  founded_from: null
+  founded_to: null
+  tech_stack: []
+  osm_tags: []
+seniority:
+- owner
+- founder
+- ceo
+- vp
+- head
+functions:
+- sales
+- growth
+- marketing
+- revops
+hiring_keywords:
+- revenue operations
+- revops
+- rev ops
+- gtm engineer
+- gtm operations
+- go-to-market operations
+- sales operations
+- marketing operations
+- growth operations
+- crm
+- hubspot
+- salesforce admin
+- marketing automation
+exclusions:
+- staffing
+- recruitment agency
+- recruiting agency
+- hardware
+- robotics
+- biotech
+max_people_per_company: 2
+signals:
+  funding:
+    use: true
+    fresh_days: 183
+    points: 60
+  hiring:
+    use: true
+    fresh_days: 30
+    points: 55
+  new_service:
+    use: true
+    fresh_days: 60
+    points: 35
+  client_win:
+    use: true
+    fresh_days: 60
+    points: 35
+  news:
+    use: true
+    fresh_days: 60
+    points: 25
+  founder_posts:
+    use: true
+    fresh_days: 60
+    points: 30
+  new_location:
+    use: false
+    fresh_days: 120
+    points: 45
+  incorporated:
+    use: false
+    fresh_days: 183
+    points: 40
+  director_change:
+    use: false
+    fresh_days: 90
+    points: 35
+  website_change:
+    use: false
+    fresh_days: 45
+    points: 30
+  job_ad_search:
+    use: false
+    fresh_days: 30
+    points: 45
+  web_mention:
+    use: false
+    fresh_days: 90
+    points: 40
+web_phrases: []
+sources:
+  greenhouse: true
+  lever: true
+  ashby: true
+  funding_rss: true
+  sec_form_d: true
+  yc: true
+  hn_hiring: true
+  clay_partners: true
+  hubspot_partners: true
+  companies_house: true
+  openstreetmap: false
+  tavily: true
+  company_pages: true
+ai_notes:
+  signals: {}
+  sources: {}
+  ideas: []

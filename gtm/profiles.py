@@ -29,9 +29,9 @@ from pathlib import Path
 import yaml
 
 from . import about_me, clean, library
-from .config import ROOT
+from .config import DEMO, DEMO_RUN, ROOT
 
-PROFILES_DIR = ROOT / "profiles"
+PROFILES_DIR = DEMO_RUN / "profiles" if DEMO else ROOT / "profiles"   # demo mode: the example only
 ACTIVE_FILE = "active.txt"
 
 # Every signal and source comes from the signal library (gtm/signal_library.yaml), which

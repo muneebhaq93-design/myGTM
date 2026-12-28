@@ -7,6 +7,7 @@ To add a page: create views/<name>.py and add one st.Page(...) line below.
 import streamlit as st
 
 from gtm import env, profiles
+from gtm.config import DEMO
 
 # A new user lands on Setup first (no .env file yet), then on Define ICP (no ICP profile
 # saved yet). Everyone else starts on Today.
@@ -27,6 +28,10 @@ setup = st.Page("views/setup.py", title="Setup", icon=":material/settings:", url
 nav = st.navigation([today, people, companies, define_icp, setup])
 
 st.set_page_config(page_title="My GTM", page_icon=":material/hub:", layout="wide")
+
+if DEMO:   # python -m gtm demo: made-up data, your real database is not opened
+    st.sidebar.info("**Demo mode**: every company and person here is made up. "
+                    "Your real data is not touched.", icon=":material/science:")
 
 # OpenStreetMap's data licence asks every app that uses it to say so.
 st.sidebar.caption("Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)")

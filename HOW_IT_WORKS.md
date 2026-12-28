@@ -11,6 +11,20 @@ with it targets agency owners and small US SaaS founders. It finds companies fir
 people behind them. Up to 20 new people at a time join your Today list, best first. There is
 no approval step. You send connection requests yourself, by hand, on LinkedIn. The tool never visits LinkedIn; it only finds, reminds and suggests.
 
+## Trying it with made-up data (demo mode)
+
+```powershell
+python -m gtm demo
+```
+
+This builds a small, invented dataset (25 companies, about 30 people, signals and two people with
+ice breakers) and opens the dashboard on it. A note in the menu says **Demo mode**. Nothing in
+it is real: the websites end in `example.com`, the names are obviously fake, nobody has an email or
+LinkedIn link. It never opens your real database, your own profiles or your keys: it uses its own
+folder, `data/demo/run/`, which is rebuilt from scratch every time. "Find new people" only adds
+the made-up people who are waiting, without searching. Press `Ctrl+C` to stop it. To just build
+the demo database without opening the dashboard: `python -m gtm demo --build-only`.
+
 ## Starting it
 
 ```powershell

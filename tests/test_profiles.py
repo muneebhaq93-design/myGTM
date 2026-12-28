@@ -6,7 +6,7 @@ import pytest
 
 from gtm import cli, db, profiles
 
-SHIPPED = "job-seeker-gtm-agencies-and-us-saas.yaml"
+SHIPPED = "example.yaml"
 
 
 def test_shipped_example_is_the_owners_icp():
@@ -65,7 +65,7 @@ def test_save_list_and_choose_the_active_profile(tmp_path):
     file = profiles.save(p, tmp_path)
     assert file == "seo-for-dentists.yaml"
     assert [x["name"] for x in profiles.list_profiles(tmp_path)] == [
-        "Job seeker: GTM agencies and US SaaS", "SEO for dentists"]
+        "Example: job seeker targeting GTM agencies and US SaaS", "SEO for dentists"]
 
     profiles.set_active(file, tmp_path)
     again = profiles.active(tmp_path)
@@ -114,6 +114,10 @@ def test_old_type_names_become_profile_keys(tmp_path):
 def test_cli_profile_commands(capsys, tmp_path, monkeypatch):
     real_connect = db.connect   # the CLI opens a database: use a temporary one, never the real file
     monkeypatch.setattr(db, "connect", lambda p=tmp_path / "t.db": real_connect(p))
+    folder = tmp_path / "profiles"           # only the example profile, so it is the active one
+    folder.mkdir()
+    shutil.copy(profiles.PROFILES_DIR / SHIPPED, folder / SHIPPED)
+    monkeypatch.setattr(profiles, "PROFILES_DIR", folder)
     cli.main(["profiles"])
     assert f"* {SHIPPED}" in capsys.readouterr().out
     cli.main(["show-profile"])

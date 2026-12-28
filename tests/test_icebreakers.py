@@ -149,7 +149,7 @@ def test_thin_facts_mean_fewer_ice_breakers_and_a_note(person, monkeypatch):
 def test_writing_uses_one_claude_call_with_my_goal_and_about_me(person, monkeypatch):
     from gtm import profiles
     conn, pid = person
-    me = {**profiles.load("job-seeker-gtm-agencies-and-us-saas.yaml"),
+    me = {**profiles.load("example.yaml"),
           "about_me": "Looking for a GTM / RevOps role at a small SaaS company."}   # not your real one
     monkeypatch.setattr(profiles, "active", lambda folder=None: me)
     seen = []

@@ -1,7 +1,28 @@
+# ---- Secrets: never commit ----
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# ---- Your real data: never commit ----
+# Databases (your companies, people, notes and their backups)
+*.db
+*.sqlite
+*.sqlite3
+# Everything in data/ except the made-up demo dataset
+data/*
+!data/demo/
+data/demo/run/
+exports/
+
+# Your own ICP profiles (with your About me). Only the example profile is shared.
+profiles/*
+!profiles/example.yaml
+
+# ---- Python and tool clutter ----
 __pycache__/
 *.pyc
 .venv/
-data/*.db
-data/exports/
+venv/
 .pytest_cache/
-.env
+*.log

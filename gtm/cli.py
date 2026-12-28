@@ -370,6 +370,17 @@ def cmd_new_profile(args, conn, cfg):
     print(f"Saved profiles/{file}. Edit its company types, then: python -m gtm use-profile {file}")
 
 
+def cmd_demo(args):
+    from . import demo
+    counts = demo.build()
+    print(f"Demo database built in {demo.DEMO_RUN} (made-up data): {counts['companies']} companies, "
+          f"{counts['people']} people, {counts['signals']} signals, {counts['icebreakers']} ice breakers.")
+    print("Your real database (data/pipeline.db), profiles and .env were not touched.")
+    if not args.build_only:
+        print("Opening the dashboard in demo mode. Press Ctrl+C here to stop it.")
+        demo.open_dashboard()
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="gtm", description="My GTM: grow your LinkedIn network with the right people")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -416,7 +427,11 @@ def main(argv=None):
     sp.add_argument("file", nargs="?", help="Default: the active profile")
     n = sub.add_parser("new-profile", help="Start a new ICP profile from a goal preset")
     n.add_argument("name"); n.add_argument("--goal", choices=list(profiles.PRESETS), default="custom")
+    dm = sub.add_parser("demo", help="Try My GTM on made-up data (never touches your real database)")
+    dm.add_argument("--build-only", action="store_true", help="Build the demo database but do not open the dashboard")
     args = p.parse_args(argv)
+    if args.cmd == "demo":       # before opening any database: demo mode never opens your real one
+        return cmd_demo(args)
     conn, cfg = db.connect(), load_config()
     {
         "fetch-jobs": cmd_fetch_jobs, "fetch-funding": cmd_fetch_funding, "check-dates": cmd_check_dates,

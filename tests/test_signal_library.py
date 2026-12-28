@@ -46,7 +46,7 @@ def test_every_library_entry_can_really_be_fetched():
 
 
 def test_the_shipped_profile_works_as_before():
-    p = profiles.load("job-seeker-gtm-agencies-and-us-saas.yaml")
+    p = profiles.load("example.yaml")
     assert profiles.problems(p) == []
     assert [k for k, s in p["signals"].items() if s["use"]] == \
         ["funding", "hiring", "new_service", "client_win", "news", "founder_posts"]
@@ -151,7 +151,7 @@ def test_tavily_job_ads_and_web_mentions_parse():
 # ---- Only what is ticked is used ------------------------------------------------------------
 
 def owner_profile(**signals_on):
-    p = profiles.load("job-seeker-gtm-agencies-and-us-saas.yaml")
+    p = profiles.load("example.yaml")
     p["sources"] = {k: False for k in p["sources"]}
     for kind, use in signals_on.items():
         p["signals"][kind]["use"] = use
