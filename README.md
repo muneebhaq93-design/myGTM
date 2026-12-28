@@ -51,13 +51,19 @@ Nothing about one person's ICP is hard-coded. Who you target lives in a profile 
 
 ### Screenshots
 
-| Today | People | Companies |
-|---|---|---|
-| ![Today](docs/screenshot-today.png) | ![People](docs/screenshot-people.png) | ![Companies](docs/screenshot-companies.png) |
+All taken in demo mode: every company and person is made up.
 
-| Define ICP | Ice breakers | Setup |
+| Today: new people | People | Companies |
 |---|---|---|
-| ![Define ICP](docs/screenshot-define-icp.png) | ![Ice breakers](docs/screenshot-icebreakers.png) | ![Setup](docs/screenshot-setup.png) |
+| ![Today: new people](docs/screenshot-today-new.png) | ![People](docs/screenshot-people.png) | ![Companies](docs/screenshot-companies.png) |
+
+| Define ICP | Define ICP: About me and company filters | Define ICP: person filters and signals |
+|---|---|---|
+| ![Define ICP](docs/screenshot-define-icp.png) | ![About me and company filters](docs/screenshot-define-icp-filters.png) | ![Person filters and signals](docs/screenshot-define-icp-signals.png) |
+
+| Ice breakers | Setup |
+|---|---|
+| ![Ice breakers](docs/screenshot-icebreakers.png) | ![Setup](docs/screenshot-setup.png) |
 
 ## Quick start (Windows)
 
