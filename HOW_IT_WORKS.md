@@ -22,7 +22,9 @@ ice breakers) and opens the dashboard on it. A note in the menu says **Demo mode
 it is real: the websites end in `example.com`, the names are obviously fake, nobody has an email or
 LinkedIn link. It never opens your real database, your own profiles or your keys: it uses its own
 folder, `data/demo/run/`, which is rebuilt from scratch every time. "Find new people" only adds
-the made-up people who are waiting, without searching. Press `Ctrl+C` to stop it. To just build
+the made-up people who are waiting, without searching. The demo opens on its own address
+(`localhost:8502`), so it never gets mixed up with your real dashboard (`localhost:8501`). Press
+`Ctrl+C` to stop it. To just build
 the demo database without opening the dashboard: `python -m gtm demo --build-only`.
 
 ## Starting it
@@ -30,6 +32,11 @@ the demo database without opening the dashboard: `python -m gtm demo --build-onl
 ```powershell
 streamlit run app.py
 ```
+
+Or, on Windows, double-click **Start My GTM.bat** in the My GTM folder (or a Desktop shortcut
+to it). It goes to the right folder, starts the dashboard on `localhost:8501` and opens your
+browser after a few seconds. If My GTM is already running, it just opens the browser. Keep its
+black window open while you use My GTM; closing it stops My GTM.
 
 Your browser opens on the **Today** page. The very first time it opens on **Setup**, then
 **Define ICP**, so you can get ready and say who you want to meet. The menu on the left

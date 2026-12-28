@@ -190,7 +190,8 @@ enriched fact keeps its source URL and a code-set confidence label.
 - Demo: `python -m gtm demo` (made-up data; `--build-only` just builds it)
 - Install: `python -m pip install -r requirements.txt`
 - Tests: `python -m pytest -q`
-- Dashboard: `streamlit run app.py`
+- Dashboard: `streamlit run app.py` (port 8501), or double-click `Start My GTM.bat` (Windows; opens the
+  browser, or just the browser if already running). The demo uses port 8502 (`demo.DEMO_PORT`)
 
 ## Style
 Keep it simple and readable; the owner is learning. Explain changes in plain language.

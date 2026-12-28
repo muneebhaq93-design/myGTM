@@ -108,8 +108,12 @@ def build(run_dir: Path | str = DEMO_RUN, data_dir: Path | str = DEMO_DIR, today
     return counts
 
 
+DEMO_PORT = 8502   # the real dashboard uses 8501, so the two never get mixed up
+
+
 def open_dashboard() -> int:
     """Start the dashboard on the demo folder. Your keys are left out, so nothing is spent."""
     child = {k: v for k, v in os.environ.items() if k not in KEY_NAMES}
     child["MYGTM_DEMO"] = "1"
-    return subprocess.call([sys.executable, "-m", "streamlit", "run", str(ROOT / "app.py")], cwd=ROOT, env=child)
+    return subprocess.call([sys.executable, "-m", "streamlit", "run", str(ROOT / "app.py"),
+                            "--server.port", str(DEMO_PORT)], cwd=ROOT, env=child)

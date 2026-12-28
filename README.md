@@ -89,6 +89,11 @@ All taken in demo mode: every company and person is made up.
    (needed for "Fill with Claude" and ice breakers) and saves your free keys to `.env`. Tavily is
    recommended; an SEC contact email and a UK Companies House key are optional. Then go to
    **Define ICP** to say who you want to meet, and press **Find new people** on Today.
+5. **Start it with a double-click** next time: open the `myGTM` folder and double-click
+   `Start My GTM.bat`. It starts the dashboard and opens your browser (if it's already running,
+   it just opens the browser). Keep its window open while you use My GTM; close it to stop.
+   For a Desktop shortcut, right-click the file, choose **Show more options > Send to > Desktop
+   (create shortcut)**, and rename the shortcut "My GTM".
 
 ## Free data sources and their limits
 
