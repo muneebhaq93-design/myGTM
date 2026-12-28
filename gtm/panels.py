@@ -9,7 +9,7 @@ from .ui import confidence_badge, text, type_badge
 
 
 def website_link(website: str | None) -> str:
-    """'kettlebrook.example' -> a clickable link. Text that is not a web address stays plain."""
+    """'acme.example' -> a clickable link. Text that is not a web address stays plain."""
     site = (website or "").strip()
     if not site or " " in site:
         return escape(site)

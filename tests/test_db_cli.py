@@ -23,9 +23,9 @@ def test_import_csv_makes_companies_people_and_facts(tmp_path, monkeypatch):
     assert [tuple(r) for r in people] == [("Mira Lang", "founders"), ("Theo Lang", "founders")]
 
     # The Bramblewick bug: one founder, not split in two at the ";" inside brackets.
-    bramblewick = [r["name"] for r in conn.execute(
+    bramble = [r["name"] for r in conn.execute(
         "SELECT p.name FROM people p JOIN companies c ON c.id = p.company_id WHERE c.name LIKE 'Bramblewick%' ORDER BY p.id")]
-    assert bramblewick == ["Omar Haddad", "Lucy Tran"]
+    assert bramble == ["Omar Haddad", "Lucy Tran"]
 
     lumenfold = dict(conn.execute("SELECT * FROM companies WHERE name = 'Lumenfold'").fetchone())
     assert lumenfold["country"] == "Canada" and lumenfold["funding_status"] == "funded"
