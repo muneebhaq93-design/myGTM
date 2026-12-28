@@ -71,7 +71,7 @@ All taken in demo mode: every company and person is made up.
    "Add Python to PATH". Install [Git](https://git-scm.com/download/win) too.
 2. **Get the code and install what it needs** (in PowerShell):
    ```powershell
-   git clone https://github.com/muneebhaq93-design/myGTM.git
+   git clone https://github.com/muneebhaqGTM/myGTM.git
    cd myGTM
    python -m pip install -r requirements.txt
    ```
