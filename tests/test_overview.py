@@ -78,4 +78,4 @@ def test_it_is_first_in_the_menu(tmp_path, monkeypatch):
     at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
     assert not at.exception
     # The menu is drawn from this list, top to bottom.
-    assert "pages = [overview, today, people, companies, define_icp, setup]" in (ROOT / "app.py").read_text(encoding="utf-8")
+    assert "pages = [overview, today, people, companies, sources, define_icp, setup]" in (ROOT / "app.py").read_text(encoding="utf-8")

@@ -166,6 +166,38 @@ CREATE TABLE IF NOT EXISTS pasted_leads (  -- companies from a directory page YO
     name TEXT NOT NULL, website TEXT, about TEXT, pasted_on TEXT,
     PRIMARY KEY (profile_id, key)
 );
+-- Agency directories (gtm/sources/directories.py): what a list or partner page gave, kept a
+-- week so the directory is read at most once a week.
+CREATE TABLE IF NOT EXISTS directory_cache (
+    key TEXT PRIMARY KEY,                   -- "list:<source>" or "page:<url>"
+    fetched_on TEXT NOT NULL,
+    data TEXT NOT NULL                      -- JSON
+);
+-- What a company's own website said (gtm/sources/site.py read), kept a week so a re-check or a
+-- second run never reads the same site again.
+CREATE TABLE IF NOT EXISTS site_cache (
+    key TEXT PRIMARY KEY,                   -- the website (and the profile's extra titles)
+    fetched_on TEXT NOT NULL,
+    data TEXT NOT NULL                      -- JSON
+);
+-- The run log: one row per engine run, one step per company it looked at (credits and why).
+CREATE TABLE IF NOT EXISTS runs (
+    id INTEGER PRIMARY KEY,
+    profile_id TEXT NOT NULL,
+    kind TEXT DEFAULT 'find',               -- find (Find new people / discover) | re-check | paste
+    started_at TEXT, finished_at TEXT,      -- UTC
+    looked_at INTEGER DEFAULT 0, kept INTEGER DEFAULT 0, rejected INTEGER DEFAULT 0,
+    credits INTEGER DEFAULT 0, new_people INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS run_steps (
+    id INTEGER PRIMARY KEY,
+    run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    company TEXT NOT NULL,
+    credits INTEGER DEFAULT 0,
+    spent_on TEXT,                          -- e.g. "founder search: 1 credit, 0 found; news search: 1 credit, 2 found"
+    outcome TEXT,                           -- kept | rejected | rejected before spending | wrong group | finders
+    reason TEXT
+);
 CREATE TABLE IF NOT EXISTS usage (     -- how many searches a free source used each month
     month TEXT NOT NULL,               -- '2026-12'
     source TEXT NOT NULL,              -- e.g. 'tavily'
@@ -476,7 +508,9 @@ def delete_company(conn, company_id: int) -> None:
     conn.commit()
 
 
-def linkedin_link(person: dict, company_name: str) -> str:
-    """The pasted LinkedIn URL, or a Google search link. We never fetch LinkedIn ourselves."""
+def linkedin_link(person: dict, company_name: str, website: str | None = None) -> str:
+    """The pasted LinkedIn URL, or a Google search link for name + company (or its web address)
+    + title (gtm/linkedin.py). We never fetch LinkedIn ourselves."""
     from .linkedin import search_link
-    return person.get("linkedin_url") or search_link(person["name"], company_name)
+    return person.get("linkedin_url") or search_link(
+        person["name"], company_name, website or person.get("company_website") or "", person.get("role") or "")

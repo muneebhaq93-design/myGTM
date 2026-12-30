@@ -193,6 +193,7 @@ def new_company_type(key: str, label: str, person_label: str = "") -> dict:
         "headcount_min": None,
         "headcount_max": None,
         "include_unknown_size": True,   # keep companies whose size we could not find
+        "include_unknown_country": False,   # keep companies whose country we could not find (scored lower)
         "funding_stages": list(FUNDING_STAGES),
         "raised_within_months": None,   # e.g. 6 = only companies that raised in the last 6 months
         "hiring_now": False,            # True = only companies with an open, fresh job ad

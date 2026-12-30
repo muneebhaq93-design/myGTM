@@ -81,11 +81,13 @@ When no ICP profile exists yet, a **Go to Define ICP** button takes you to the n
   Medium = one source says it. Low = we worked it out ourselves, or the source looks off
   (for example its date does not match).
 
-## Paste a directory page (Today)
+## Sources
 
-Found a good list of agencies on a directory you can browse but My GTM cannot read? Select the
-list on that page, copy it (Ctrl+C), open **Paste a directory page** on Today and paste it.
-My GTM never opens that directory: it only reads the text you pasted.
+The page that shows where this profile's companies come from, and adds more.
+
+**Paste a directory page.** For directories My GTM must not read itself (Clutch, G2, HubSpot):
+select the list on that page, copy it (Ctrl+C) and paste it here. My GTM never opens that
+directory: it only reads the text you pasted.
 
 - It picks out each company's **name** and its **own website**. It skips the directory's own
   links (a site linked on several lines with different pages), social sites, company databases
@@ -96,8 +98,24 @@ My GTM never opens that directory: it only reads the text you pasted.
   (its country, size and founders on About/Team pages). The profile's filters and the
   wrong-group check decide, as for any company found. Founders found join this profile's queue,
   so the next Find new people press adds them, free.
-- It says first whether it may spend Tavily credits (founder and news look-ups, 2 per company);
-  switch on **No Tavily credits** to spend none.
+- It is free unless you switch on **Also look up founders with Tavily** (it then says first how
+  many credits it may spend: founder and news look-ups, 2 per company).
+
+**Discover sources.** Claude Code (on your plan, with web search) suggests public directories and
+lists of this profile's companies: name, link, roughly how many companies, and whether it names
+founders. Each discovery uses some of your Claude plan's limits. Whether My GTM can read one is
+decided by plain code, never by Claude: "My GTM reads it" only when there is a reader for that
+site (Clay, Smartlead, Instantly, Apollo, YC), otherwise "Paste it here". LinkedIn is never
+suggested or read. Tick the ones to keep: a readable one switches its finder on for this profile,
+the rest are saved as paste sources with their link.
+
+**Find founders for saved agencies with nobody.** Agencies that fit but whose website named no
+founder, best score first, 10 per press: one Tavily search of LinkedIn search results each (1
+credit). It says the cost before you press, leaves out agencies whose country is unknown, and
+never searches the same agency again within 30 days. Founders found join the queue.
+
+**This profile's sources.** Every finder that is on and every paste source, with how many
+companies (that fit) and people each has produced.
 
 ## Profiles are separate workspaces
 
@@ -299,6 +317,18 @@ Every profile uses the same standard filters, like a Sales Navigator search:
 - **People per press** (`people_per_run`, default 10): how many new people one press of Find
   new people adds to this profile.
 - **Short name** (optional, e.g. "Agencies"): used in the connection counter.
+- **Paste sources** (`paste_sources`, from Discover sources): directories to copy and paste.
+
+**People, and finding the right one.** A title from a website must be a short title on the
+person's line or the next one, never a word from a sentence; names like McKenzie or O'Neill are
+read, job titles are never taken for names. A LinkedIn search snippet counts only when the company
+(its name or the word of its web address) is in the "Name - Title - Company" part. A solo
+consultant listed under their own name (with the directory saying so: "I help...", or an
+advisor/consultant role and no "we") is their company's decision maker, titled only as the source
+says, else "unknown". The LinkedIn button is a Google search like
+`"Ruth Abara" ("brightkeel revops" OR brightkeelrevops) co-founder site:linkedin.com/in`.
+`python -m gtm recheck-people` re-reads the pages people were found on (free) and fixes titles,
+adds missed decision makers (up to the per-company limit) and solo consultants.
 - **About me** (for ice breakers): six short fields: what you do, what you want from these
   people, topics you can talk about, topics to stay away from, proof points, and tone.
 - **Hiring keywords**: job ads with these words count as a hiring signal.
@@ -440,12 +470,35 @@ or two minutes and prints what each source gave.
 A missing key only skips that source, with a message saying which key to add. Copy
 `.env.example` to `.env` and fill in what you have. `.env` is never put on GitHub.
 
+**Agency directories** (free, read lightly): the Clay partner directory, Smartlead certified
+partners (each card names the founder and title, so they come with a decision maker), Instantly
+experts and Apollo certified partners. A directory's list is read at most once a week and cached,
+with a second between requests. Smartlead's page shows only 15 cards and loads the rest while you
+scroll, so its partner pages come from the site's sitemap; Apollo's list comes back in a new order
+each visit, so it is read until it reaches the total it states. Each partner's own directory page
+gives its website; the country comes from that page or the agency's own website. The same agency
+in several directories is one company, with every listing kept on it ("Listed in" facts).
+
+**Spending only where it pays off.** After the free steps (the directory page and the company's
+website: what they do, size, location, founders on the team page), every filter a search cannot
+change is checked: country, size, funding, excluded words, wrong group. A company that fails costs
+0 credits. Only then: a founder search (only if the website named no decision maker), and a news
+search (only once the company has a decision maker). News must be real news: list articles,
+review, comparison and sales pages, directory and database listings, other companies' blogs and
+pages about something else with the same name never count (`python -m gtm recheck-news` checks
+saved ones). Each run's log shows every company looked at, the credits spent on it and why, and
+whether it was kept: one line under Find new people, and the full table in its fold-out.
+
 **Countries.** A location counts for a region when it names the country ("Boston, United
 States"), or, without a country, by a US state or Canadian province after a comma ("Malvern, PA",
 "Boston, Massachusetts", "Toronto, ON") or a big city ("Amsterdam", "Dubai", "Copenhagen"). A
 company with no location at all gets one from its own website when it can: a structured address,
 a US street address, or "based in / headquartered in ...". Vague places ("Global", "Europe")
-never match. `python -m gtm recheck-rejected --profile my-profile.yaml` looks again, for free (no
+never match. Two-letter codes count too ("Eskilstuna, SE"), with a known city deciding codes that
+are also US states ("Berlin, DE" is Germany). Still nothing? The contact page and the footer are
+read for a country, a city or a phone number's country code (+353 Ireland, +31 Netherlands...).
+A company type can **Include unknown country** (Define ICP): such companies are kept, 10 points
+lower. `python -m gtm recheck-rejected --profile my-profile.yaml` looks again, for free (no
 Tavily), at the companies a profile rejected for their country, with today's rules.
 
 **Directory leads without a website** (the HubSpot directory, a pasted page): the website is

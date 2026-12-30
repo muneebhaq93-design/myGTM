@@ -136,7 +136,23 @@ CITIES = {
     "Sweden": ["Stockholm", "Gothenburg", "Malmö", "Malmo"], "Norway": ["Oslo", "Bergen"],
     "Denmark": ["Copenhagen", "Aarhus"], "Finland": ["Helsinki", "Espoo", "Tampere"], "Iceland": ["Reykjavik"],
     "UAE": ["Dubai", "Abu Dhabi", "Sharjah"],
+    "Germany": ["Berlin", "Munich", "München", "Hamburg", "Cologne", "Köln", "Frankfurt", "Stuttgart", "Düsseldorf"],
+    "India": ["Bangalore", "Bengaluru", "Mumbai", "New Delhi", "Delhi", "Pune", "Hyderabad", "Chennai", "Noida", "Gurgaon"],
+    "France": ["Paris", "Lyon"], "Spain": ["Madrid", "Barcelona"], "Portugal": ["Lisbon", "Porto"],
+    "Poland": ["Warsaw", "Krakow", "Kraków"], "Philippines": ["Manila", "Cebu"], "Australia": ["Sydney", "Melbourne"],
 }
+
+
+# Two-letter country codes as directories write them ("Eskilstuna, SE", "NL"). Codes that are
+# also a US state (CA, DE, IN, GA...) are read as the state, so they are not in this list.
+COUNTRY_CODES = {"US": "US", "USA": "US", "GB": "UK", "UK": "UK", "IE": "Ireland", "NL": "Netherlands",
+                 "SE": "Sweden", "NO": "Norway", "DK": "Denmark", "FI": "Finland", "IS": "Iceland", "AE": "UAE",
+                 "FR": "France", "ES": "Spain", "IT": "Italy", "PL": "Poland", "PT": "Portugal", "BE": "Belgium",
+                 "CH": "Switzerland", "AT": "Austria", "AU": "Australia", "NZ": "New Zealand", "SG": "Singapore",
+                 "BG": "Bulgaria", "LT": "Lithuania", "LV": "Latvia", "EE": "Estonia", "PH": "Philippines",
+                 "BR": "Brazil", "MX": "Mexico", "ZA": "South Africa", "JP": "Japan", "RO": "Romania", "UA": "Ukraine",
+                 "HU": "Hungary", "CZ": "Czechia", "GR": "Greece", "TR": "Turkey", "EG": "Egypt", "NG": "Nigeria",
+                 "PK": "Pakistan", "LU": "Luxembourg", "SA": "Saudi Arabia", "QA": "Qatar"}
 
 
 def place_country(text: str | None) -> str | None:
@@ -146,7 +162,17 @@ def place_country(text: str | None) -> str | None:
       'Amsterdam', 'Based in Dubai' -> 'Netherlands', 'UAE'   (a big city, as a whole word)"""
     t = text or ""
     parts = [x.strip() for x in t.split(",")][1:]   # the parts after the first comma ("City, ST")
+    # A two-letter country code on its own ("NL") or after a comma ("Eskilstuna, SE").
+    for part in (parts or [t.strip()]):
+        if part in COUNTRY_CODES and part not in US_STATES:
+            return COUNTRY_CODES[part]
+    # A code that is a US state AND a country ("Berlin, DE": Delaware or Germany?): a known city
+    # elsewhere decides ("Berlin" -> Germany); otherwise it is the state.
+    city = next((c for c, names in CITIES.items()
+                 if any(re.search(rf"(?<![A-Za-z]){re.escape(n)}(?![A-Za-z])", t) for n in names)), None)
     for part in parts:
+        if part in US_STATES and city and city != "US":
+            return city
         if part in US_STATES or part in US_STATES.values():
             return "US"
         if part in CANADA_PROVINCES or part in CANADA_PROVINCES.values():

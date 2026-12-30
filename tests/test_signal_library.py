@@ -53,7 +53,9 @@ def test_the_shipped_profile_works_as_before():
     assert {k: (s["fresh_days"], s["points"]) for k, s in p["signals"].items() if s["use"]} == {
         "funding": (183, 60), "hiring": (30, 55), "new_service": (60, 35), "client_win": (60, 35),
         "news": (60, 25), "founder_posts": (60, 30)}
-    assert p["sources"]["openstreetmap"] is False and all(v for k, v in p["sources"].items() if k != "openstreetmap")
+    # Finders added to the library later start OFF in an existing profile (nothing turns on by surprise).
+    later = {"openstreetmap", "smartlead_partners", "instantly_experts", "apollo_partners"}
+    assert not any(p["sources"][k] for k in later) and all(v for k, v in p["sources"].items() if k not in later)
     assert [t["business_type"] for t in p["company_types"]] == ["agency", "startup"]
 
 
@@ -180,12 +182,14 @@ def test_a_signal_that_is_off_is_never_fetched(tmp_path, monkeypatch):
 def test_enrich_spends_tavily_only_on_ticked_signals(tmp_path, monkeypatch):
     conn = db.connect(tmp_path / "t.db")
     calls = []
-    monkeypatch.setattr(tavily, "people", lambda *a: calls.append("people") or [])
-    monkeypatch.setattr(tavily, "news", lambda *a: calls.append("news") or [])
-    monkeypatch.setattr(tavily, "job_ads", lambda *a: calls.append("job_ads") or [])
+    monkeypatch.setattr(tavily, "people", lambda *a, **k: calls.append("people") or [])
+    monkeypatch.setattr(tavily, "news", lambda *a, **k: calls.append("news") or [])
+    monkeypatch.setattr(tavily, "job_ads", lambda *a, **k: calls.append("job_ads") or [])
     p = owner_profile(**{k: False for k in engine.NEWS_KINDS}, job_ad_search=True)
     p["sources"]["tavily"] = True
-    lead = Lead("Acme", "x", "https://x.example")
+    p["sources"]["company_pages"] = False
+    # A company that fits (an agency in the US), so the free check lets it through to Tavily.
+    lead = Lead("Acme", "x", "https://x.example", country="US", what_they_do="A Clay agency")
     engine.enrich(conn, object(), p, engine.limits({}), lead, {"left": 5}, engine.Run())
     assert calls == ["people", "job_ads"]                          # no news search: no news signal is on
     lead.signals.append(Signal("hiring", "Hiring RevOps", "https://jobs.example/1", "2026-12-20"))

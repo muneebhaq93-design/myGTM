@@ -108,6 +108,23 @@ enriched fact keeps its source URL and a code-set confidence label.
 - **Pasted directory pages** (`gtm/sources/pasted.py`, Today's "Paste a directory page"): parsed from
   the pasted text only, never fetched; saved in `pasted_leads` per profile, fed to the engine as
   source "pasted" (not a finder toggle) and removed once saved or on the didn't-fit list.
+- **Spend only where it pays off** (`engine.enrich`): free steps first (directory page, `read_site`
+  with a 7-day `site_cache`, job boards, Companies House), then `engine.free_check` (every filter Tavily
+  cannot change); a company that fails costs 0 credits. Founder search only without a decision maker;
+  news only WITH one. `tavily.not_news_reason` / `about_company`: real news only. Every run is logged
+  (`runs`, `run_steps`, kind find / re-check / paste / founders; `queries.last_run`).
+- **Agency directories** (`gtm/sources/directories.py`): Smartlead (sitemap for cards loaded by scroll),
+  Instantly, Apollo (read until its stated total); list and partner pages cached a week
+  (`directory_cache`), `DELAY_SECONDS` between requests; merged by domain or name, every listing kept
+  as a `listed_in` fact; a single-kind directory gives the profile's matching company type.
+- **People rules:** `site.short_title` (never a word from a sentence), `tavily.names_company` (company
+  in the snippet's Name - Title - Company part), `linkedin.search_query`, `match.solo_person` (needs
+  evidence from the directory text), `people_check` (`recheck-people`).
+- **Countries:** also ISO codes (`clean.COUNTRY_CODES`), contact page / footer / phone code
+  (`site.place_in_text`, `site.phone_country`); per type `include_unknown_country` (-10 points).
+- **Sources page** (`views/sources.py`): paste box, `discover` (Claude Code with `tools=["WebSearch"]`;
+  readable only via `discover.READERS`, never LinkedIn), `engine.find_founders` (10 per press, known
+  country only, not again within 30 days), `queries.source_counts`.
 - **Connection counter:** `people.request_sent_at` (UTC) is set when Request sent goes on and
   cleared when it goes off; rolling 24 hours, exactly 24 hours old = out; limit and amber point
   in `config.yaml` (`connections:`); at the limit the switch asks to confirm

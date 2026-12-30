@@ -60,6 +60,8 @@ def update_columns(conn, path=None) -> None:
         conn.execute("ALTER TABLE companies ADD COLUMN boards_checked_on TEXT")
     if "researched_on" not in [r[1] for r in conn.execute("PRAGMA table_info(people)")]:
         conn.execute("ALTER TABLE people ADD COLUMN researched_on TEXT")
+    if "kind" not in [r[1] for r in conn.execute("PRAGMA table_info(runs)")]:
+        conn.execute("ALTER TABLE runs ADD COLUMN kind TEXT DEFAULT 'find'")   # a run log made before kinds
     if "request_sent_at" not in [r[1] for r in conn.execute("PRAGMA table_info(people)")]:
         conn.execute("ALTER TABLE people ADD COLUMN request_sent_at TEXT")   # times are never guessed
     if "site_checked_on" not in [r[1] for r in conn.execute("PRAGMA table_info(companies)")]:

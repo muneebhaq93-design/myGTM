@@ -15,13 +15,15 @@ class ClaudeUnavailable(Exception):
     """Plain message for the page: not installed, usage limit reached, or no usable answer."""
 
 
-def ask(prompt: str) -> str:
-    """Send the prompt to `claude -p` (on stdin) and return its answer as text."""
+def ask(prompt: str, tools: list[str] | None = None) -> str:
+    """Send the prompt to `claude -p` (on stdin) and return its answer as text.
+    tools: Claude Code tools it may use for this one answer, e.g. ["WebSearch"] (none otherwise)."""
     exe = shutil.which("claude")
     if not exe:
         raise ClaudeUnavailable("Claude Code is not installed on this computer (see the Setup page).")
+    args = [exe, "-p", "--output-format", "text"] + (["--allowedTools", ",".join(tools)] if tools else [])
     try:
-        out = subprocess.run([exe, "-p", "--output-format", "text"], input=prompt,
+        out = subprocess.run(args, input=prompt,
                              capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT)
     except subprocess.TimeoutExpired:
         raise ClaudeUnavailable("Claude took too long. Try again later.")

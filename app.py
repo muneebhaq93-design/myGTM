@@ -28,7 +28,8 @@ define_icp = st.Page("views/define_icp.py", title="Define ICP", icon=":material/
 setup = st.Page("views/setup.py", title="Setup", icon=":material/settings:", url_path="setup",
                 default=start == "setup")
 
-pages = [overview, today, people, companies, define_icp, setup]
+sources = st.Page("views/sources.py", title="Sources", icon=":material/source:", url_path="sources")
+pages = [overview, today, people, companies, sources, define_icp, setup]
 # "hidden": we draw the menu ourselves (below), so the profile switcher can sit above it.
 nav = st.navigation(pages, position="hidden")
 

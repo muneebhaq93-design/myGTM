@@ -94,6 +94,7 @@ def collect() -> dict:
         t["headcount_min"] = whole(get(f"t{i}_min", t["headcount_min"]))
         t["headcount_max"] = whole(get(f"t{i}_max", t["headcount_max"]))
         t["include_unknown_size"] = get(f"t{i}_unknown", t["include_unknown_size"])
+        t["include_unknown_country"] = get(f"t{i}_unknown_country", t.get("include_unknown_country", False))
         t["funding_stages"] = get(f"t{i}_funding", t["funding_stages"])
         t["raised_within_months"] = whole(get(f"t{i}_raised", t["raised_within_months"]))
         t["hiring_now"] = get(f"t{i}_hiring", t["hiring_now"])
@@ -277,6 +278,9 @@ for i, t in enumerate(draft["company_types"]):
         b.multiselect("Countries / regions", sorted(set(clean.COMMON_REGIONS) | set(t["regions"])),
                       default=t["regions"], key=k(f"t{i}_regions"), accept_new_options=True,
                       placeholder="Anywhere", help="Empty = anywhere. Nordics, DACH, Benelux and GCC count as their countries.")
+        b.checkbox("Include unknown country", value=bool(t.get("include_unknown_country")), key=k(f"t{i}_unknown_country"),
+                   help="Keep companies whose country could not be found (not on their directory page, website, "
+                        "contact page or phone number). They score 10 points lower than ones in your regions.")
 
         st.markdown("**Headcount**")
         a, b, c, d = st.columns([3, 1, 1, 1.4], vertical_alignment="bottom")

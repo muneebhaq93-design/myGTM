@@ -22,6 +22,7 @@ from . import clean, library, profiles
 # ---- Score weights -------------------------------------------------------------------
 FIT_POINTS = 25          # passes every filter of a company type
 KNOWN_SIZE_POINTS = 5    # ...and its size is known (unknown size scores a bit lower)
+UNKNOWN_COUNTRY_POINTS = -10   # kept although its country is unknown ("include unknown country")
 EXTRA_SIGNAL_POINTS = 5  # each extra fresh signal, up to two
 LOW_CONFIDENCE = 0.5     # a low-confidence signal counts half
 
@@ -125,7 +126,8 @@ def fit_problems(profile: dict, t: dict, company: dict, signals: list[dict], tod
             out.append(f"excluded word '{word}'")
     if t["regions"]:
         if not company.get("country"):
-            out.append("country unknown")
+            if not t.get("include_unknown_country"):
+                out.append("country unknown")
         elif not clean.mentions_region(company["country"], t["regions"]):
             out.append(f"country {company['country']} is not in {', '.join(t['regions'])}")
     size = headcount_number(company.get("headcount"))
@@ -274,11 +276,60 @@ def score(profile: dict, company: dict, signals: list[dict], today=None,
     if problems:
         return 0, problems
     total = FIT_POINTS + (KNOWN_SIZE_POINTS if headcount_number(company.get("headcount")) else 0)
+    # Kept although its country is unknown ("include unknown country"): it scores lower. Not in the
+    # first check (lenient), where an unknown country only means "not looked up yet".
+    if t["regions"] and not company.get("country") and not lenient:
+        total += UNKNOWN_COUNTRY_POINTS
     points = sorted((signal_points(profile, s, today) for s in signals), reverse=True)
     points = [p for p in points if p > 0]
     if points:
         total += points[0] + EXTRA_SIGNAL_POINTS * min(len(points) - 1, 2)
     return min(100, round(total)), []
+
+
+# Words that show a directory entry is a company, not a person ("Lumen Growth X", "Dune Liftoff").
+COMPANY_WORDS = {"agency", "group", "labs", "lab", "studio", "studios", "partners", "consulting", "consultancy",
+                 "solutions", "growth", "gtm", "ops", "revops", "media", "digital", "marketing", "sales", "ventures",
+                 "capital", "systems", "works", "co", "inc", "llc", "ltd", "hq", "ai", "io", "global", "collective",
+                 "company", "outbound", "leads", "lead", "pipeline", "engine", "revenue", "data", "automation",
+                 "automations", "the", "and", "&", "x", "liftoff", "launch", "scale", "lift", "flow", "stack",
+                 "tech", "technologies", "services", "experts", "consultants", "advisors", "network", "clay",
+                 "unlock", "playbook", "playbooks", "academy", "school", "hub", "club"}
+
+
+# Evidence in the directory's own text that the entry IS one person.
+_FIRST_PERSON = re.compile(r"(?<![A-Za-z])(?:I|I'm|I’m|I've|I’ve|my)(?![A-Za-z])")
+_PERSONAL_ROLE = re.compile(r"\b(?:expert|consultant|advisor|adviser|freelancer|specialist|operator|coach|strategist)\b", re.I)
+_A_TEAM = re.compile(r"\b(?:we|we're|we’re|our team|our clients|agency|firm|consultancy|company|studio)\b", re.I)
+
+
+def solo_person(name: str, text: str = "") -> str:
+    """The person's name when a directory lists a solo consultant under their own name, else ''.
+    The name must look like a person's (2-3 capitalised words, no company words) AND the
+    directory's text must say it is one person: they speak as "I" ("I help B2B companies..."),
+    or it names a personal role (advisor, consultant, expert) and never "we", a team or an agency.
+      'Pawel Nical' + "I help B2B companies scale..."   -> 'Pawel Nical'
+      'Saltmarsh Grove'   + "We're a team of 80..."           -> ''   (a company with a name-like name)
+      'fuelgtm.io - Esteban Lopez Bet' + "I build..."   -> 'Esteban Lopez Bet'   (after the dash)"""
+    t = text or ""
+    if not (_FIRST_PERSON.search(t) or (_PERSONAL_ROLE.search(t) and not _A_TEAM.search(t))):
+        return ""
+    for part in [name] + re.split(r"\s+[–—|-]\s+", name or "")[1:]:
+        words = part.strip().split()
+        if (2 <= len(words) <= 3 and all(re.fullmatch(r"[A-ZÀ-Þ][a-zà-ÿ'’-]+(?:[A-Z][a-zà-ÿ'’-]+)?", w) for w in words)
+                and not COMPANY_WORDS & {w.lower() for w in words} and looks_like_a_name(part)):
+            return part.strip()
+    return ""
+
+
+def solo_title(text: str) -> str:
+    """A solo consultant's title, only if a source says it: 'Founder', 'Consultant' or
+    'Founder/Consultant'; 'unknown' when it does not (a title is never assumed)."""
+    t = (text or "").lower()
+    founder = re.search(r"\bfounder\b|\bfounded\b", t)
+    consultant = re.search(r"\bconsultant\b|\bconsulting\b|\bfreelance(?:r)?\b|\bindependent\b|\badvisor\b", t)
+    return "Founder/Consultant" if founder and consultant else "Founder" if founder else \
+        "Consultant" if consultant else "unknown"
 
 
 JOB_WORDS = {"co", "founder", "founding", "engineer", "team", "ceo", "cto", "head", "director", "manager", "sales",

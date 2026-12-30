@@ -93,6 +93,6 @@ def no_real_keys_no_internet_no_claude(tmp_path_factory, monkeypatch):
         raise icp_ai.ClaudeUnavailable("Tests never run Claude.")
     monkeypatch.setattr(icp_ai, "fill_filters", no_claude)
 
-    def no_claude_at_all(prompt):
+    def no_claude_at_all(prompt, **kw):
         raise claude.ClaudeUnavailable("Tests never run Claude.")
     monkeypatch.setattr(claude, "ask", no_claude_at_all)

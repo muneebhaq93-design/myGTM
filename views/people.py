@@ -209,7 +209,7 @@ with right:
             st.session_state[f"p_sent_{pid}"] = bool(p["request_sent"])
             st.session_state[f"p_status_{pid}"] = p["status"]
             a, b, c = st.columns([1.2, 1, 1.6], vertical_alignment="center")
-            a.link_button("LinkedIn", db.linkedin_link(p, company["name"]), width="stretch")
+            a.link_button("LinkedIn", db.linkedin_link(p, company["name"], company["website"]), width="stretch")
             b.toggle("Sent", key=f"p_sent_{pid}", on_change=on_sent, args=(pid,))
             c.selectbox("Status", db.STATUSES, key=f"p_status_{pid}", on_change=on_status, args=(pid,),
                         label_visibility="collapsed")

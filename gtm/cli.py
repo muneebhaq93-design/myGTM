@@ -336,6 +336,55 @@ def cmd_recheck_rejected(args, conn, cfg):
     print(f"New people waiting for Today: {out['run'].new_people}")
 
 
+def cmd_recheck_news(args, conn, cfg):
+    """Saved "news" that is really a directory listing, review/sales page or another company's
+    blog. Shows them; with --yes removes them and scores every profile again."""
+    found = engine.not_news_signals(conn)
+    for s in found:
+        print(f"  - [{s['profile_id']}] {s['company']}: {s['title'][:70]} ({s['why']})")
+    if not found:
+        print("Every saved news signal is real news. Nothing to remove.")
+        return
+    if not args.yes:
+        print(f"{len(found)} signals would be removed. Nothing has changed. To do it: add --yes")
+        return
+    engine.remove_signals(conn, found)
+    for p in profiles.list_profiles():
+        engine.rescore(conn, p)
+    print(f"Removed {len(found)} signals that were not news, and scored every profile again.")
+
+
+def cmd_recheck_people(args, conn, cfg):
+    """Fix saved people with today's rules: titles, solo consultants, search links (free)."""
+    from . import people_check
+    print("This reads only the company pages people were found on. No Tavily credits, never LinkedIn.")
+    p = people_check.plan(conn)
+    print(f"\nTitles that the page gives differently: {len(p['titles'])}")
+    for r in p["titles"]:
+        print(f"  {r['name']} ({r['company']}): '{r['role']}' -> '{r['new_role']}'  [{r['source_url']}]")
+    print(f"\nNo short title on their page any more (left as they are, please look): {len(p['no_title'])}")
+    for r in p["no_title"]:
+        print(f"  {r['name']} ({r['company']}): saved as '{r['role']}'  [{r['source_url']}]")
+    print(f"\nDecision makers on those pages who were missed (added up to the per-company limit): {len(p['missed'])}")
+    for m in p["missed"]:
+        print(f"  {m['name']} ({m['company']}), {m['role']}  [{m['source_url']}]")
+    print(f"\nSolo consultants to add as their company's decision maker: {len(p['solo'])}")
+    for s in p["solo"]:
+        print(f"  {s['name']} ({s['company']}), title: {s['role']}")
+    print(f"\nSaved search links to rebuild in the new form: {p['links']}")
+    if not args.yes:
+        print("\nNothing has changed. To do it: add --yes (a backup is saved first)")
+        return
+    import shutil
+    from .db import DB_PATH
+    backup = DB_PATH.with_name("pipeline-backup-before-recheck-people.db")
+    shutil.copy(DB_PATH, backup)
+    people_check.apply(conn, p)
+    for prof in profiles.list_profiles():
+        engine.rescore(conn, prof)
+    print(f"\nDone. A backup is in {backup}")
+
+
 def cmd_rescore(args, conn, cfg):
     fits = engine.rescore(conn)
     print(f"Scored every company with the active profile: {fits} fit")
@@ -482,6 +531,10 @@ def main(argv=None):
     rf = sub.add_parser("remove-funds", help="Remove SEC Form D funds, banks and property companies (asks first)")
     rf.add_argument("--yes", action="store_true", help="Really remove them (a backup is made first)")
     sub.add_parser("recheck-hiring", help="Remove job-ad signals whose job page is gone")
+    rp = sub.add_parser("recheck-people", help="Fix saved people's titles, solo consultants and links (free, asks first)")
+    rp.add_argument("--yes", action="store_true", help="Really do it (a backup is made first)")
+    rn = sub.add_parser("recheck-news", help="Find saved news signals that are not real news (asks first)")
+    rn.add_argument("--yes", action="store_true", help="Really remove them")
     rr = sub.add_parser("recheck-rejected", help="Look again (free) at companies rejected for a reason, e.g. country")
     rr.add_argument("--reason", default="country", help="A word in the rejection reason (default: country)")
     rr.add_argument("--profile", help="The profile file, e.g. my-agencies.yaml (default: the active one)")
@@ -509,7 +562,8 @@ def main(argv=None):
         "delete-person": cmd_delete_person, "list": cmd_list, "people": cmd_people,
         "discover": cmd_discover, "remove-funds": cmd_remove_funds, "tidy-people": cmd_tidy_people, "icebreaker": cmd_icebreaker, "rescore": cmd_rescore, "add-daily": cmd_add_daily,
         "check-keys": cmd_check_keys, "recheck-hiring": cmd_recheck_hiring,
-        "recheck-rejected": cmd_recheck_rejected,
+        "recheck-rejected": cmd_recheck_rejected, "recheck-news": cmd_recheck_news,
+        "recheck-people": cmd_recheck_people,
         "profiles": cmd_profiles, "use-profile": cmd_use_profile, "show-profile": cmd_show_profile,
         "new-profile": cmd_new_profile, "split-profile": cmd_split_profile,
     }[args.cmd](args, conn, cfg)

@@ -237,6 +237,32 @@ sources:
     fetcher: gtm.sources.clay:fetch
     fits: [agency]
     signals: []
+  smartlead_partners:
+    name: Smartlead certified partners
+    description: >
+      Agencies certified by Smartlead (smartlead.ai/certified-partners). Each card names the
+      founder and their title, so they come with a decision maker. Read at most once a week.
+    key: none
+    cost: free
+    fetcher: gtm.sources.directories:fetch_smartlead
+    fits: [agency]
+    signals: []
+  instantly_experts:
+    name: Instantly experts
+    description: Agencies and solo consultants listed as Instantly experts (instantly.ai/experts). Read at most once a week.
+    key: none
+    cost: free
+    fetcher: gtm.sources.directories:fetch_instantly
+    fits: [agency]
+    signals: []
+  apollo_partners:
+    name: Apollo certified partners
+    description: Agencies certified by Apollo (apollo.io/certified-partners). Read at most once a week.
+    key: none
+    cost: free
+    fetcher: gtm.sources.directories:fetch_apollo
+    fits: [agency]
+    signals: []
   hubspot_partners:
     name: HubSpot partner directory
     description: Agencies listed as HubSpot solutions partners (found with Tavily site searches).

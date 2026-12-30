@@ -32,8 +32,8 @@ from datetime import date, timedelta
 
 from . import clean, db, library, match, profiles
 from .config import load_config
-from .sources import (Lead, Signal, SkipSource, ats, clay, companies_house, funding, hn, hubspot, osm, pages, pasted,
-                      sec, site, tavily, web, yc)
+from .sources import (Lead, Person, Signal, SkipSource, ats, clay, companies_house, directories, funding, hn, hubspot,
+                      osm, pages, pasted, sec, site, tavily, web, yc)
 
 
 @dataclass
@@ -48,6 +48,7 @@ class Run:
     tavily_after: dict | None = None   # the month's count, read again from your account at the end
     not_fit: int = 0
     wrong_group: int = 0      # leads that clearly belong to another group (not added)
+    run_id: int | None = None # its row in the run log (tables runs / run_steps)
     log: list[str] = field(default_factory=list)
 
 
@@ -140,7 +141,7 @@ def save_signal(conn, company_id: int, s, source: str) -> bool:
     return new
 
 
-def save_people(conn, profile: dict, company_id: int, type_key: str, people) -> int:
+def save_people(conn, profile: dict, company_id: int, type_key: str, people, solo: str = "") -> int:
     """Add decision makers only (they wait for a Today slot), best title first, up to the
     profile's max_people_per_company (people you marked Not a fit do not use a place).
     Returns how many were new. Someone already there, including anyone you marked Not a fit,
@@ -152,7 +153,8 @@ def save_people(conn, profile: dict, company_id: int, type_key: str, people) -> 
                         (company_id,)).fetchone()[0]
     keep, seen = [], set()
     for p in sorted(people, key=lambda p: match.title_rank(profile, p.title)):
-        if (match.is_decision_maker(profile, p.title) and match.looks_like_a_name(p.name)
+        # A solo consultant is the decision maker of their own company, whatever their title.
+        if ((match.is_decision_maker(profile, p.title) or (solo and p.name == solo)) and match.looks_like_a_name(p.name)
                 and p.name.lower() not in seen
                 and not db.contacted_anywhere(conn, p.name, company["name"], company["website"])):
             seen.add(p.name.lower())
@@ -179,10 +181,12 @@ def looked_at_recently(conn, profile_id: str, key: str, days: int) -> bool:
 def remember_not_fit(conn, profile_id: str, lead: Lead, reasons: list[str], kind: str = "not_fit") -> None:
     """Remember a lead this profile did not add, so it is not looked up again for a while.
     kind 'wrong_group' = it clearly belongs to another group (shown on the Companies page)."""
-    conn.execute("INSERT OR REPLACE INTO looked_at (profile_id, key, name, reason, kind, checked_on) "
-                 "VALUES (?, ?, ?, ?, ?, ?)",
-                 (profile_id, _key(lead.name, lead.website), lead.name, "; ".join(reasons)[:300], kind,
-                  date.today().isoformat()))
+    # Remembered under its website's domain AND its name: a directory lead comes back next time
+    # without its website (that is only found when it is looked at), so it must be known by name too.
+    for key in dict.fromkeys([_key(lead.name, lead.website), _key(lead.name, None)]):
+        conn.execute("INSERT OR REPLACE INTO looked_at (profile_id, key, name, reason, kind, checked_on) "
+                     "VALUES (?, ?, ?, ?, ?, ?)",
+                     (profile_id, key, lead.name, "; ".join(reasons)[:300], kind, date.today().isoformat()))
     conn.commit()
 
 
@@ -308,6 +312,9 @@ def gather(conn, http, profile: dict, cfg: dict, lim: dict, only: list[str] | No
         "yc": lambda: yc.fetch(http),
         "hn_hiring": lambda: [l for l in hn.fetch(http) if hn.matches_hiring_keywords(l, profile["hiring_keywords"])],
         "clay_partners": lambda: clay.fetch(http, today),
+        "smartlead_partners": lambda: directories.fetch_smartlead(http, conn),
+        "instantly_experts": lambda: directories.fetch_instantly(http, conn),
+        "apollo_partners": lambda: directories.fetch_apollo(http, conn),
         "hubspot_partners": lambda: hubspot.fetch(http, conn, profile, lim, max_searches=min(4, tavily_left(conn, lim))),
         "companies_house": lambda: ([l for t in profile["company_types"] for kw in t["keywords"][:3]
                                      for l in companies_house.search(http, kw)] if uk_wanted else []),
@@ -345,10 +352,16 @@ def gather(conn, http, profile: dict, cfg: dict, lim: dict, only: list[str] | No
             out.log.append(f"- {e}")
         except Exception as e:   # one broken source never stops the run
             out.log.append(f"- {labels[key]}: failed ({type(e).__name__}: {str(e)[:120]})")
-    # The same company from two sources becomes one lead with everything from both.
+    # The same company from two sources becomes one lead with everything from both: the same
+    # domain, or (when a directory gave no website yet) the same name, letters only.
     merged: dict[str, Lead] = {}
+    by_name: dict[str, str] = {}
+    squash = lambda n: re.sub(r"[^a-z0-9]", "", (n or "").lower())
     for lead in leads:
+        lead.extra.setdefault("listed_in", [(lead.source, lead.source_url)])
         k = _key(lead.name, lead.website)
+        if k not in merged and squash(lead.name) in by_name:
+            k = by_name[squash(lead.name)]
         if k in merged:
             m = merged[k]
             for f in ("website", "country", "headcount", "what_they_do", "funding_status", "last_funding", "tech_stack"):
@@ -357,9 +370,20 @@ def gather(conn, http, profile: dict, cfg: dict, lim: dict, only: list[str] | No
             m.company_type = m.company_type or lead.company_type
             m.people += lead.people
             m.signals += lead.signals
-            m.extra.update(lead.extra)
+            listed = m.extra.get("listed_in", []) + [x for x in lead.extra["listed_in"] if x not in m.extra.get("listed_in", [])]
+            m.extra.update({k2: v for k2, v in lead.extra.items() if k2 not in m.extra or k2 == "listed_in"})
+            m.extra["listed_in"] = listed
         else:
             merged[k] = lead
+            by_name.setdefault(squash(lead.name), k)
+    # A directory that only lists one kind of business (an agency directory) gives that type when
+    # the profile has exactly one company type of that kind: its cards rarely use your keywords.
+    for lead in merged.values():
+        if not lead.company_type:
+            fits = (library.SOURCES.get(lead.source) or {}).get("fits") or []
+            mine = [t for t in profile["company_types"] if t.get("business_type") in fits]
+            if len(fits) == 1 and len(mine) == 1:
+                lead.company_type = mine[0]["key"]
     return list(merged.values())
 
 
@@ -403,19 +427,80 @@ def companies_house_match(http, lead: Lead) -> None:
 
 # ---- 5. Looking further at the best new leads ------------------------------------------
 
-def enrich(conn, http, profile: dict, lim: dict, lead: Lead, searches: dict, out: Run) -> None:
-    """Fill in what the first source did not say, from free places."""
+SITE_CACHE_DAYS = 7
+
+
+def read_site(conn, http, website: str, company: str, extra_titles: list[str] | None) -> dict:
+    """site.read, kept a week (site_cache): a second run or a re-check never reads the site again."""
+    import json
+    from dataclasses import asdict
+    key = f"{clean.domain(website) or website}|{','.join(sorted(extra_titles or []))}"
+    row = conn.execute("SELECT fetched_on, data FROM site_cache WHERE key = ?", (key,)).fetchone()
+    if row and row[0] >= (date.today() - timedelta(days=SITE_CACHE_DAYS)).isoformat():
+        found = json.loads(row[1])
+        found["people"] = [Person(**p) for p in found["people"]]
+        found["signals"] = [Signal(**s) for s in found["signals"]]
+        found["boards"] = [tuple(b) for b in found["boards"]]
+        return found
+    found = site.read(http, website, company, extra_titles=extra_titles)
+    if found["pages"]:   # a site that answered (an unreachable one is tried again next time)
+        data = {**found, "people": [asdict(p) for p in found["people"]], "signals": [asdict(s) for s in found["signals"]]}
+        conn.execute("INSERT OR REPLACE INTO site_cache (key, fetched_on, data) VALUES (?, ?, ?)",
+                     (key, date.today().isoformat(), json.dumps(data)))
+        conn.commit()
+    return found
+
+
+def free_check(profile: dict, lead: Lead, today) -> list[str]:
+    """Why a lead fails the profile, using only what the free steps found (directory page,
+    website, job boards...). Only problems that no Tavily search could fix count: Tavily looks
+    up people and news, which never change a country, a size, a funding stage or an exclusion.
+    (A "hiring now" filter could still be met by a Tavily job-ad search, if that signal is on.)
+    An empty list = go ahead and spend."""
+    company = lead.as_company()
+    why = match.wrong_group(profile, company, lead.source)
+    if why:
+        return [why]
+    signals = [_signal_dict(s) for s in fresh_signals(profile, list(lead.signals), today)]
+    value, problems = match.score(profile, company, signals, today)
+    if value:
+        return []
+    fixable = {"not hiring now"} if signal_on(profile, "job_ad_search") else set()
+    return [p for p in problems if p not in fixable]
+
+
+def _spend(conn, lead: Lead, what: str, search) -> list:
+    """Run one Tavily look-up for a lead and note what it cost (for the run log)."""
+    before = db.searches_used(conn, "tavily")
+    found = search()
+    lead.extra.setdefault("spent", []).append((what, db.searches_used(conn, "tavily") - before, len(found)))
+    return found
+
+
+def enrich(conn, http, profile: dict, lim: dict, lead: Lead, searches: dict, out: Run, today=None) -> None:
+    """Fill in what the first source did not say: first from free places (its directory page, its
+    own website, job boards, Companies House), then a FREE check of every filter Tavily could not
+    change. Only a company that passes it gets Tavily look-ups: a founder search (only if no
+    decision maker was found for free), then news (only once it has a decision maker)."""
     if lead.source == "clay_partners" and not lead.country:
         lead.country = clay.partner_location(http, lead.source_url)
+    # A partner directory's own page about the agency: its website, and a country if it says one.
+    for src, url in lead.extra.get("listed_in") or []:
+        if src in directories.DIRECTORIES and (not lead.website or not lead.country):
+            found = directories.partner_page(conn, http, url)
+            lead.website = lead.website or found["website"]
+            lead.country = lead.country or found["location"]
     # Leads that came without a website (the HubSpot directory, a pasted page): find it from the
     # name, for free, and keep it only if that site names the company (site.find_website).
     if not lead.website and profiles.source_on(profile, "company_pages"):
         lead.website = site.find_website(http, lead.name)
         lead.extra["website_guessed"] = bool(lead.website)   # our own find: low confidence
     if lead.website and profiles.source_on(profile, "company_pages"):
-        found = site.read(http, lead.website, lead.name, extra_titles=profile.get("decision_maker_titles"))
+        found = read_site(conn, http, lead.website, lead.name, profile.get("decision_maker_titles"))
         lead.what_they_do = lead.what_they_do or found["description"]
-        lead.country = lead.country or found["location"]   # e.g. a directory lead with no country
+        if not lead.country and found["location"]:   # e.g. a directory lead with no country
+            lead.country = found["location"]
+            lead.extra["location_from"] = found.get("location_from") or "their website"
         lead.founded_year = lead.founded_year or (found["founded_year"] if (found["founded_year"] or 0) >= 1950 else None)
         if not lead.headcount and found["headcount"]:
             lead.headcount = found["headcount"]
@@ -448,27 +533,113 @@ def enrich(conn, http, profile: dict, lim: dict, lead: Lead, searches: dict, out
                 lead.signals += signals
             except SkipSource:
                 pass
-    # Tavily last, because it spends free searches: people first (only if none found), then
-    # job ads (only with no job board ad), then news. Each only if its signal is ticked.
+    # A solo consultant listed under their own name: they are this company's decision maker. Their
+    # title only if the directory text or their site says it (Founder / Consultant), else "unknown".
+    solo = match.solo_person(lead.name, lead.what_they_do)
+    if solo and not any(p.name == solo for p in lead.people):
+        lead.people.append(Person(solo, match.solo_title(lead.what_they_do), lead.source_url))
+        lead.extra["solo"] = solo
+    # The free check: a company that cannot fit gets no Tavily search at all (it costs 0 credits).
+    blocked = free_check(profile, lead, today or date.today().isoformat())
+    if blocked:
+        lead.extra["blocked_before_spending"] = blocked
+        return
+    # Tavily last, because it spends credits: people first (only if none found for free), then
+    # job ads (only with no job board ad), then news (only once it has a decision maker, so a
+    # credit is never spent on news about a company with nobody to contact).
     if profiles.source_on(profile, "tavily") and searches["left"] > 0:
+        has_person = lambda: any(match.is_decision_maker(profile, p.title) or p.name == lead.extra.get("solo")
+                                 for p in lead.people)
         try:
-            if not any(match.is_decision_maker(profile, p.title) for p in lead.people):
-                lead.people += tavily.people(http, conn, lead.name, lim)
+            if not has_person():
+                lead.people += _spend(conn, lead, "founder search",
+                                      lambda: tavily.people(http, conn, lead.name, lim, website=lead.website))
                 searches["left"] -= 1
             if (searches["left"] > 0 and signal_on(profile, "job_ad_search") and profile["hiring_keywords"]
                     and not any(s.kind == "hiring" for s in lead.signals)):
-                lead.signals += tavily.job_ads(http, conn, lead.name, profile["hiring_keywords"], lim)
+                lead.signals += _spend(conn, lead, "job-ad search",
+                                       lambda: tavily.job_ads(http, conn, lead.name, profile["hiring_keywords"], lim))
                 searches["left"] -= 1
             if searches["left"] > 0 and any(signal_on(profile, k) for k in NEWS_KINDS):
-                lead.signals += tavily.news(http, conn, lead.name, lim)
-                searches["left"] -= 1
+                if has_person():
+                    lead.signals += _spend(conn, lead, "news search",
+                                           lambda: tavily.news(http, conn, lead.name, lim, website=lead.website))
+                    searches["left"] -= 1
+                else:
+                    lead.extra.setdefault("spent", []).append(("news search skipped: no decision maker", 0, 0))
         except SkipSource as e:
             searches["left"] = 0
             if str(e) not in out.log:
                 out.log.append(f"- {e}")
 
 
+# ---- Saved "news" that is not news (clean-up) ------------------------------------------------
+
+def not_news_signals(conn, profile_id: str | None = None) -> list[dict]:
+    """Saved news-type signals that the real-news rule (tavily.not_news_reason) rejects: a
+    directory listing, a review or sales page, another company's blog... Changes nothing."""
+    out = []
+    for s in conn.execute("SELECT s.*, c.name AS company, c.website FROM signals s JOIN companies c ON c.id = s.company_id "
+                          f"WHERE s.kind IN ({','.join('?' * len(NEWS_KINDS))}) AND (? IS NULL OR s.profile_id = ?)",
+                          (*NEWS_KINDS, profile_id, profile_id)).fetchall():
+        r = {"url": s["url"], "title": s["title"], "content": s["detail"] or ""}
+        why = tavily.not_news_reason(r, s["website"] or "")
+        if not why and not tavily.about_company(r, s["company"], s["website"] or ""):
+            why = "about something else with the same name"
+        if why:
+            out.append({**dict(s), "why": why})
+    return out
+
+
+def remove_signals(conn, rows: list[dict]) -> None:
+    for r in rows:
+        conn.execute("DELETE FROM signals WHERE id = ?", (r["id"],))
+    conn.commit()
+    for company_id in {r["company_id"] for r in rows}:
+        db.refresh_why_now(conn, company_id)
+
+
+# ---- The run log ---------------------------------------------------------------------------
+
+def _log_start(conn, profile_id: str, kind: str = "find") -> int:
+    cur = conn.execute("INSERT INTO runs (profile_id, kind, started_at) VALUES (?, ?, ?)",
+                       (profile_id, kind, db.utc_now()))
+    conn.commit()
+    return cur.lastrowid
+
+
+def _log_step(conn, run_id: int, company: str, outcome: str, reason: str = "", spent=None, credits: int | None = None):
+    """One line of the run log: a company looked at, what Tavily look-ups cost on it, and the result."""
+    spent = spent or []
+    total = credits if credits is not None else sum(c for _, c, _ in spent)
+    words = "; ".join(f"{what}: {c} credit{'s' if c != 1 else ''}, {n} found" if c else what for what, c, n in spent)
+    conn.execute("INSERT INTO run_steps (run_id, company, credits, spent_on, outcome, reason) VALUES (?,?,?,?,?,?)",
+                 (run_id, company, total, words or "no Tavily look-ups", outcome, reason[:300]))
+    conn.commit()
+
+
+def _log_end(conn, run_id: int, out: "Run") -> None:
+    looked = conn.execute("SELECT COUNT(*) FROM run_steps WHERE run_id = ? AND outcome != 'finders'", (run_id,)).fetchone()[0]
+    conn.execute("UPDATE runs SET finished_at = ?, looked_at = ?, kept = ?, rejected = ?, credits = ?, new_people = ? "
+                 "WHERE id = ?", (db.utc_now(), looked, out.new_companies, out.not_fit + out.wrong_group,
+                                  out.tavily_used, out.new_people, run_id))
+    conn.commit()
+
+
 # ---- 6. Saving a company that fits -------------------------------------------------------
+
+def source_label(source: str) -> str:
+    """'smartlead_partners' -> 'Smartlead certified partners'; 'pasted' -> 'A page you pasted'."""
+    return {"pasted": "A page you pasted", "web_mention": "Web mentions of your phrases",
+            "jobs": "Job boards you listed in config.yaml"}.get(source) or (library.SOURCES.get(source) or {}).get("name") or source
+
+
+def save_listings(conn, company_id: int, lead: Lead) -> None:
+    """Every directory a company is listed in, as a fact with its page (Clay, Smartlead...)."""
+    for src, url in lead.extra.get("listed_in") or []:
+        if src in library.SOURCES and (library.SOURCES[src].get("fits") or []) == ["agency"]:
+            db.add_fact(conn, company_id, "listed_in", library.SOURCES[src]["name"], url)
+
 
 def save_company(conn, profile: dict, t: dict, lead: Lead, today) -> int:
     # "San Francisco, CA, USA; United States of America" is saved as the region it matched ("US").
@@ -481,6 +652,8 @@ def save_company(conn, profile: dict, t: dict, lead: Lead, today) -> int:
         what_they_do=(lead.what_they_do or "")[:600] or None)
     src = lead.source_url
     db.add_fact(conn, cid, "company_type", t["label"], src, inferred=True)   # our keyword match
+    db.add_fact(conn, cid, "found_by", source_label(lead.source), src)        # for the Sources page counts
+    save_listings(conn, cid, lead)
     for field_name, value in (("website", lead.website), ("country", country), ("location", lead.country),
                               ("founded_year", lead.founded_year), ("last_funding", lead.last_funding)):
         if value:
@@ -686,14 +859,20 @@ def run(conn, profile: dict | None = None, only: list[str] | None = None, cfg: d
     lim = {**lim, "used_before": used_before,
            "run_left": min(lim["tavily_per_run"],
                            tavily.searches_left(conn, lim["tavily_monthly"], lim["tavily_keep_spare"]))}
+    kind = "re-check" if recheck is not None else "paste" if only == ["pasted"] else "find"
+    out.run_id = run_id = _log_start(conn, pid, kind)
     leads = gather(conn, http, profile, cfg, lim, only, out, today)
     out.found = len(leads)
+    finder_credits = db.searches_used(conn, "tavily") - used_before
+    if finder_credits:   # e.g. the HubSpot directory search, web mentions of your phrases
+        _log_step(conn, run_id, "(finders)", "finders", "searches made by the finders themselves", credits=finder_credits)
 
     # 3. Known companies: only their new signals and people.
     candidates = []
     for lead in leads:
         row = db.find_company(conn, pid, lead.name, lead.website)
         if row:
+            save_listings(conn, row["id"], lead)   # e.g. a Clay agency that is also an Apollo partner
             for s in fresh_signals(profile, lead.signals, today):
                 out.new_signals += save_signal(conn, row["id"], s, lead.source)
             t = profiles.company_type(profile, row["company_type"])
@@ -734,12 +913,14 @@ def run(conn, profile: dict | None = None, only: list[str] | None = None, cfg: d
                 candidates.append(by_type[key].pop(0))
     searches = {"left": tavily_left(conn, lim)}
     for _, lead in candidates[:lim["enrich_per_run"]]:
-        enrich(conn, http, profile, lim, lead, searches, out)
+        enrich(conn, http, profile, lim, lead, searches, out, today)
         company = lead.as_company()
         why = match.wrong_group(profile, company, lead.source)   # its own website may say more
+        spent = lead.extra.get("spent")
         if why:
             remember_not_fit(conn, pid, lead, [why], kind="wrong_group")
             out.wrong_group += 1
+            _log_step(conn, run_id, lead.name, "wrong group", why, spent)
             continue
         t = match.company_type_for(profile, company)
         signals = fresh_signals(profile, lead.signals, today)
@@ -747,12 +928,16 @@ def run(conn, profile: dict | None = None, only: list[str] | None = None, cfg: d
         if not value:
             remember_not_fit(conn, pid, lead, problems)
             out.not_fit += 1
+            before = "rejected before spending" if lead.extra.get("blocked_before_spending") else "rejected"
+            _log_step(conn, run_id, lead.name, before, "; ".join(problems), spent)
             continue
         cid = save_company(conn, profile, t, lead, today)
         out.new_companies += 1
         for s in signals:
             out.new_signals += save_signal(conn, cid, s, lead.source)
-        out.new_people += save_people(conn, profile, cid, t["key"], lead.people)
+        added = save_people(conn, profile, cid, t["key"], lead.people, solo=lead.extra.get("solo", ""))
+        out.new_people += added
+        _log_step(conn, run_id, lead.name, "kept", f"{added} decision maker{'s' if added != 1 else ''} added", spent)
 
     # Job boards of every saved company (new ones were checked above, so they are skipped).
     if not only or "jobs" in only:
@@ -769,6 +954,8 @@ def run(conn, profile: dict | None = None, only: list[str] | None = None, cfg: d
         out.log.append(f"- {waiting} more companies look like a fit; the next runs will look at them")
     rescore(conn, profile, today)
     pasted.done(conn, pid)   # pasted companies that are now saved or on the didn't-fit list
+    out.tavily_used = db.searches_used(conn, "tavily") - used_before
+    _log_end(conn, run_id, out)
     out.tavily_used = db.searches_used(conn, "tavily") - used_before   # every search is counted as it is made
     if out.tavily_used or profiles.source_on(profile, "tavily"):
         out.tavily_after = tavily_status(conn, http, cfg)   # read the account again at the end
@@ -788,18 +975,76 @@ def recheck_rejected(conn, profile: dict, word: str = "country", http=None, cfg:
     keys = {r["key"] for r in rows}
     result = run(conn, profile, cfg=cfg, http=http, today=today, tavily_on=False, recheck=keys)
     out = {"checked": [r["name"] for r in rows], "kept": [], "still_rejected": {}, "not_found": [], "run": result}
+    # What happened to each one is in this run's log (one step per company looked at).
+    steps = {s["company"].lower(): s for s in conn.execute("SELECT * FROM run_steps WHERE run_id = ?", (result.run_id,))}
     for r in rows:
         company = db.find_company(conn, pid, r["name"], r["key"] if "." in r["key"] else None)
-        again = conn.execute("SELECT reason, checked_on FROM looked_at WHERE profile_id = ? AND key = ?",
-                             (pid, r["key"])).fetchone()
+        step = steps.get(r["name"].lower())
         if company:
             out["kept"].append(r["name"])
             conn.execute("DELETE FROM looked_at WHERE profile_id = ? AND key = ?", (pid, r["key"]))
-        elif again and again["checked_on"] != r["checked_on"]:
-            out["still_rejected"][r["name"]] = again["reason"]
+        elif step:
+            out["still_rejected"][r["name"]] = step["reason"]
         else:
             out["not_found"].append(r["name"])   # no finder that is on lists it any more
     conn.commit()
+    return out
+
+
+# ---- Founders for saved companies with nobody (the button on Sources) ---------------------
+
+FOUNDER_SEARCH_AGAIN_DAYS = 30
+
+
+def nobody_yet(conn, profile: dict, limit: int | None = None) -> list[dict]:
+    """Saved companies in this profile that fit, have no decision maker yet and a KNOWN country,
+    best score first, leaving out any whose founder search ran in the last 30 days."""
+    since = (date.today() - timedelta(days=FOUNDER_SEARCH_AGAIN_DAYS)).isoformat()
+    rows = [dict(r) for r in conn.execute(
+        "SELECT c.* FROM companies c WHERE c.profile_id = ? AND COALESCE(c.score, 0) > 0 "
+        "AND COALESCE(c.country, '') != '' "
+        "AND NOT EXISTS (SELECT 1 FROM people p WHERE p.company_id = c.id AND p.status != 'Skip') "
+        "AND NOT EXISTS (SELECT 1 FROM facts f WHERE f.company_id = c.id AND f.field = 'founder_search' AND f.found_on >= ?) "
+        "ORDER BY c.score DESC, c.date_found DESC, c.id", (profiles.id_of(profile), since))]
+    return rows[:limit] if limit else rows
+
+
+def founders_may_spend(conn, profile: dict, limit: int = 10, cfg: dict | None = None) -> int:
+    """The most credits one press can spend: 1 per company, at most `limit` (0 = free / not possible)."""
+    return min(limit, len(nobody_yet(conn, profile)), limits(cfg)["tavily_per_run"]) if may_spend(profile, cfg) else 0
+
+
+def find_founders(conn, profile: dict, limit: int = 10, http=None, cfg: dict | None = None) -> Run:
+    """One Tavily founder search (LinkedIn search snippets, 1 credit) for each of up to `limit`
+    saved companies with nobody yet (nobody_yet), best score first. Decision makers found join
+    the profile's queue, as from any run. Every search is noted on the company (a founder_search
+    fact), so the same company is not searched again for 30 days. Logged in the run log."""
+    http = http or web.session()
+    lim = limits(cfg)
+    pid = profiles.id_of(profile)
+    out = Run()
+    out.run_id = run_id = _log_start(conn, pid, "founders")
+    used_before = db.searches_used(conn, "tavily")
+    lim = {**lim, "used_before": used_before,
+           "run_left": min(limit, lim["tavily_per_run"], tavily.searches_left(conn, lim["tavily_monthly"], lim["tavily_keep_spare"]))}
+    for c in nobody_yet(conn, profile, limit):
+        t = profiles.company_type(profile, c["company_type"])
+        if not t:
+            continue
+        lead = Lead(name=c["name"], source="tavily", source_url="", website=c["website"] or "")
+        try:
+            found = _spend(conn, lead, "founder search",
+                           lambda: tavily.people(http, conn, c["name"], lim, website=c["website"] or ""))
+        except (SkipSource, tavily.OutOfSearches) as e:
+            out.log.append(f"- {e}")
+            break
+        added = save_people(conn, profile, c["id"], t["key"], found)
+        db.add_fact(conn, c["id"], "founder_search", f"{len(found)} found, {added} added", "", inferred=True)
+        out.new_people += added
+        _log_step(conn, run_id, c["name"], "kept", f"{added} decision maker{'s' if added != 1 else ''} added",
+                  lead.extra.get("spent"))
+    out.tavily_used = db.searches_used(conn, "tavily") - used_before
+    _log_end(conn, run_id, out)
     return out
 
 

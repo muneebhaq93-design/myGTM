@@ -69,9 +69,11 @@ def test_hubspot_and_web_mentions_never_run_when_off(tmp_path, monkeypatch):
     assert any("HubSpot" in line and "off" in line for line in out.log)
 
 
-def test_the_25_credit_cap_now_looks_up_12_agencies(tmp_path, monkeypatch):
-    """2 credits per agency (founders + news) with nothing spent on directories first: 12 of the
-    15 agencies a run looks at closely get Tavily look-ups (before: about 9)."""
+@pytest.mark.parametrize("founder_found, credits, companies", [(True, 25, 13), (False, 15, 15)])
+def test_the_25_credit_cap_now_looks_up_12_agencies(tmp_path, monkeypatch, founder_found, credits, companies):
+    """2 credits per agency (founder search + news) with nothing spent on directories first: 12 of
+    the 15 agencies a run looks at closely get both, the 13th a founder search. When the founder
+    search finds nobody, the news credit is not spent: 15 agencies, 1 credit each."""
     from gtm import env
     monkeypatch.setattr(env, "key", lambda name: "tvly-test" if name == "TAVILY_API_KEY" else "")
     monkeypatch.setattr(tavily, "sync_usage", lambda *a, **k: None)
@@ -81,7 +83,7 @@ def test_the_25_credit_cap_now_looks_up_12_agencies(tmp_path, monkeypatch):
         def search(http, conn, company, *a, **k):
             db.use_search(conn, "tavily")
             looked_up.append((kind, company))
-            return []
+            return [Person("Rosa Lindqvist", "Founder", "https://x.example")] if kind == "people" and founder_found else []
         return search
     monkeypatch.setattr(tavily, "people", fake("people"))
     monkeypatch.setattr(tavily, "news", fake("news"))
@@ -93,9 +95,8 @@ def test_the_25_credit_cap_now_looks_up_12_agencies(tmp_path, monkeypatch):
     p["sources"]["company_pages"] = False
     conn = db.connect(tmp_path / "t.db")
     out = engine.run(conn, p, cfg={"engine": {"tavily_per_run": 25}}, http=FakeWeb(), today=TODAY)
-    companies = {c for _, c in looked_up}
-    assert out.tavily_used == 25 and len(companies) == 13           # 12 get both look-ups, the 13th one
-    assert len([1 for k, _ in looked_up if k == "people"]) == 13
+    assert out.tavily_used == credits and len({c for _, c in looked_up}) == companies
+    assert len([1 for k, _ in looked_up if k == "news"]) == (12 if founder_found else 0)
 
 
 # ---- 3. Extra decision-maker titles (a profile setting) ------------------------------------------

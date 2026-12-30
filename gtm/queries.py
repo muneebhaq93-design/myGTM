@@ -9,7 +9,7 @@ from datetime import date
 
 # One person row with the company columns pages need. Used by every query below.
 _PERSON_SQL = """
-    SELECT p.*, c.name AS company, c.country, c.company_type, c.score
+    SELECT p.*, c.name AS company, c.country, c.company_type, c.score, c.website AS company_website
     FROM people p JOIN companies c ON c.id = p.company_id
 """
 
@@ -116,6 +116,52 @@ def wrong_group(conn, profile_id: str, limit: int = 50) -> list[dict]:
     return [dict(r) for r in conn.execute(
         "SELECT name, reason, checked_on FROM looked_at WHERE profile_id = ? AND kind = 'wrong_group' "
         "ORDER BY checked_on DESC, name LIMIT ?", (profile_id, limit))]
+
+
+# ---- The Sources page: what each source has produced for a profile ---------------------------
+
+# Source links that show which finder found a company saved before "found_by" facts existed.
+_OLD_SOURCE_LINKS = {"clay_partners": "%clay.com/en/experts%", "sec_form_d": "%sec.gov%", "yc": "%ycombinator.com/companies%",
+                     "hn_hiring": "%news.ycombinator.com%", "funding_rss": None, "hubspot_partners": "%ecosystem.hubspot.com%"}
+
+
+def source_counts(conn, profile_id: str, sources: dict[str, str]) -> dict[str, dict]:
+    """{source key: {"companies": n, "people": n}} for this profile: companies the source found
+    (a "found_by" fact, a directory listing, a signal from it, or an old source link) that fit
+    (score above 0), and the decision makers saved at them (not counting Not a fit).
+    `sources` maps each key to its label (e.g. "Smartlead certified partners")."""
+    out = {}
+    for key, label in sources.items():
+        link = _OLD_SOURCE_LINKS.get(key)
+        ids = {r[0] for r in conn.execute(
+            "SELECT DISTINCT c.id FROM companies c WHERE c.profile_id = ? AND COALESCE(c.score, 0) > 0 AND ("
+            "EXISTS (SELECT 1 FROM facts f WHERE f.company_id = c.id AND f.field IN ('found_by', 'listed_in') AND f.value = ?) "
+            "OR EXISTS (SELECT 1 FROM signals s WHERE s.company_id = c.id AND s.source = ?) "
+            "OR (? IS NOT NULL AND EXISTS (SELECT 1 FROM facts f WHERE f.company_id = c.id AND f.source_url LIKE ?)))",
+            (profile_id, label, key, link, link or ""))}
+        people = conn.execute(f"SELECT COUNT(*) FROM people WHERE status != 'Skip' AND company_id IN ({','.join('?' * len(ids)) or 'NULL'})",
+                              list(ids)).fetchone()[0]
+        out[key] = {"companies": len(ids), "people": people}
+    return out
+
+
+# ---- The run log (engine runs: where the credits went) ---------------------------------------
+
+def last_run(conn, profile_id: str) -> dict | None:
+    """This profile's latest engine run with its steps (one per company looked at), or None."""
+    run = conn.execute("SELECT * FROM runs WHERE profile_id = ? AND kind = 'find' ORDER BY id DESC LIMIT 1",
+                       (profile_id,)).fetchone()
+    if not run:
+        return None
+    steps = [dict(r) for r in conn.execute("SELECT * FROM run_steps WHERE run_id = ? ORDER BY id", (run["id"],))]
+    spent = {}
+    for s in steps:
+        for part in (s["spent_on"] or "").split("; "):
+            if "credit" in part:
+                what, rest = part.split(": ", 1)
+                spent[what] = spent.get(what, 0) + int(rest.split(" ")[0])
+    return {**dict(run), "steps": steps, "credits_by_kind": spent,
+            "free_rejections": sum(1 for s in steps if s["outcome"] == "rejected before spending")}
 
 
 # ---- The "All profiles" page: read-only, across every workspace -----------------------------

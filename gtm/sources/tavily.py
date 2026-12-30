@@ -66,9 +66,24 @@ SNIPPET_TITLE = re.compile(r"^(?P<name>[^-|–]{3,60}?)\s+[-–]\s+(?P<title>[^|
                            r"\s*(?:\|\s*LinkedIn.*)?$")
 
 
-def parse_people(results: list[dict], company: str) -> list[Person]:
+def _squash(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (text or "").lower())
+
+
+def names_company(part: str, company: str, website: str = "") -> bool:
+    """Does this part of a LinkedIn title ('Founder & CEO - Acme Growth', 'Founder at Acme')
+    name the company (its cleaned name, or the word of its web address)?"""
+    from ..linkedin import clean_company, domain_word
+    said = _squash(part)
+    wanted = {w for w in (_squash(clean_company(company)), domain_word(website)) if len(w) >= 3}
+    return any(w in said for w in wanted)
+
+
+def parse_people(results: list[dict], company: str, website: str = "") -> list[Person]:
     """'Jane Doe - Founder & CEO - Acme | LinkedIn' -> Jane Doe, 'Founder & CEO'.
-    Kept only if the company name appears in the snippet. The source we store is a Google
+    Kept only if the company (its name or the word of its web address) is in the
+    "Name - Title - Company" part itself: in the title or company part, not just somewhere in
+    the snippet text (a snippet often names other companies). The source we store is a Google
     search link for the person (a LinkedIn URL is only ever stored when you paste it)."""
     people = []
     for r in results:
@@ -78,19 +93,18 @@ def parse_people(results: list[dict], company: str) -> list[Person]:
         if not m:
             continue
         name, title = m.group("name").strip(), m.group("title").strip()
-        text = f"{r.get('title', '')} {r.get('content', '')}".lower()
-        if company.lower() not in text or len(name.split()) < 2:
+        if len(name.split()) < 2 or not names_company(f"{title} {m.group('company') or ''}", company, website):
             continue
-        if title.lower() == company.lower() and m.group("company"):
+        if _squash(title) == _squash(company) and m.group("company"):
             title = m.group("company").strip()
-        people.append(Person(name, title, search_link(name, company)))
+        people.append(Person(name, title, search_link(name, company, website, title)))
     return people
 
 
-def people(http, conn, company: str, limits: dict) -> list[Person]:
+def people(http, conn, company: str, limits: dict, website: str = "") -> list[Person]:
     results = search(http, conn, f'"{company}" founder OR CEO OR owner OR "managing director" site:linkedin.com/in',
                      limits, max_results=8)
-    return parse_people(results, company)
+    return parse_people(results, company, website)
 
 
 # ---- Dated news ------------------------------------------------------------------------
@@ -122,8 +136,70 @@ def result_date(r: dict) -> str | None:
         return None
 
 
-def parse_news(results: list[dict], company: str) -> list[Signal]:
-    """Search results with a real publish date that mention the company, as signals."""
+# ---- Real news only ------------------------------------------------------------------
+# A news search also returns pages that only LIST or SELL: a directory's profile of the company,
+# a review or comparison page, a sales page, or another company's blog post about it. They are
+# not news, so they never become signals (and never add points).
+DATABASES = ["zoominfo.", "crunchbase.", "agencycluster.", "clutch.co", "g2.com", "capterra.", "goodfirms.",
+             "sortlist.", "designrush.", "upwork.", "fiverr.", "tavily.com", "apollo.io", "rocketreach.", "yelp.",
+             "trustpilot.", "glassdoor.", "indeed.", "producthunt.com/products", "pitchbook.", "tracxn.",
+             "github.com", "gitlab.com", "wikipedia.org", "merriam-webster.", "dictionary.", "timenote."]
+LISTING_PATH = re.compile(r"/(?:provider|providers|agency|agencies|company|companies|profile|profiles|vendor|vendors|"
+                          r"directory|listing|listings|experts?|partners?|reviews?|alternatives|compare|pricing|"
+                          r"network|portfolio|private-raises|knowledge-base)(?:/|$)", re.I)
+NOT_NEWS_TITLE = re.compile(r"\breviews?\b|\balternatives?\b|\bvs\.?\s|\bpricing\b|\bwhat does\b.*\bdo\b|"
+                            r"\bservices,|\bone[- ]time offer\b|\bbuy now\b|\bdiscount\b|\bcoupon\b|"
+                            r"\$\d+(?:\.\d\d)?\s*(?:one[- ]time|/mo|per month|off)\b|\bdefinition\b|\bmeaning\b|"
+                            r"\bexplained\b|\bwho runs it\b|\bcompany profile\b", re.I)
+# A story ABOUT the company uses business words; a page about a scientist, a colour or a word
+# that only shares its name does not.
+BUSINESS_WORDS = re.compile(r"\b(?:startup|start-up|company|companies|agency|founder|co-?founder|ceo|raises?|raised|"
+                            r"funding|launch(?:es|ed)?|partner(?:s|ship)?|customers?|clients?|platform|software|saas|"
+                            r"inc|llc|ltd|yc|seed|series [a-c]|acquires?|acquired|hires?|appoints?|expands?|podcast|"
+                            r"interview|webinar|keynote)\b", re.I)
+# News and press sites: a "/blog/" page there is still news.
+NEWS_SITES = ["techcrunch.", "businesswire.", "prnewswire.", "globenewswire.", "accesswire.", "einpresswire.",
+              "forbes.", "venturebeat.", "sifted.", "tech.eu", "betakit.", "wamda.", "reuters.", "bloomberg.",
+              "axios.", "inc.com", "fastcompany.", "adweek.", "marketingdive.", "martech.", "news.", "press."]
+
+
+def not_news_reason(r: dict, website: str = "") -> str:
+    """Why a result is not real news about the company ('' = it is). Pages on the company's own
+    site (its blog, its news) always count; a list title, a review or sales page, a directory or
+    database listing, or a blog post on someone else's site does not."""
+    from ..clean import domain
+    url, title = r.get("url") or "", r.get("title") or ""
+    host, path = (urlparse(url).hostname or "").lower(), urlparse(url).path.lower()
+    own = domain(website)
+    if LIST_TITLE.search(title):
+        return "a list article"          # even on their own blog ("5 Best CRM Services") it is marketing
+    if own and (host == own or host.endswith("." + own)):
+        return "" if not NOT_NEWS_TITLE.search(title) else "a sales or review page"
+    if NOT_NEWS_TITLE.search(title):
+        return "a review, comparison or sales page"
+    if any(d in host + path for d in DATABASES) or LISTING_PATH.search(path):
+        return "a directory or database listing"
+    if "/blog" in path and not any(n in host for n in NEWS_SITES):
+        return "another company's blog"
+    return ""
+
+
+def about_company(r: dict, company: str, website: str = "") -> bool:
+    """The result names the company as a whole word (or its domain) and reads like business
+    news, not a page about something else that shares the name."""
+    from ..clean import domain
+    text = f"{r.get('title') or ''} {r.get('content') or ''}"
+    own = domain(website)
+    if own and own in (r.get("url") or "").lower() + text.lower():
+        return True
+    name = re.sub(r"[,.]?\s+(?:inc|llc|ltd|co)\.?$", "", company.strip(), flags=re.I)
+    named = re.search(rf"(?<![A-Za-z0-9]){re.escape(name)}(?![A-Za-z0-9])", text, re.I)
+    return bool(named and BUSINESS_WORDS.search(text))
+
+
+def parse_news(results: list[dict], company: str, website: str = "") -> list[Signal]:
+    """Search results with a real publish date that are about the company (about_company) and
+    are real news (not_news_reason), as signals."""
     out = []
     for r in results:
         when = result_date(r)
@@ -132,15 +208,17 @@ def parse_news(results: list[dict], company: str) -> list[Signal]:
         text = f"{r.get('title', '')} {r.get('content', '')}"
         if company.lower() not in text.lower() or web.is_linkedin(r.get("url") or ""):
             continue
+        if not_news_reason(r, website) or not about_company(r, company, website):
+            continue
         # The kind comes from the title: a word like "webinar" deep in the snippet says nothing.
         out.append(Signal(kind_of(r.get("title") or ""), (r.get("title") or "")[:200], r.get("url") or "", when,
                           detail=(r.get("content") or "")[:300], confidence="medium"))
     return out
 
 
-def news(http, conn, company: str, limits: dict, days: int = 60) -> list[Signal]:
+def news(http, conn, company: str, limits: dict, days: int = 60, website: str = "") -> list[Signal]:
     results = search(http, conn, f'"{company}"', limits, topic="news", days=days, max_results=6)
-    return parse_news(results, company)
+    return parse_news(results, company, website)
 
 
 # ---- Job ads found by search (companies with no Greenhouse / Lever / Ashby board) ----------
