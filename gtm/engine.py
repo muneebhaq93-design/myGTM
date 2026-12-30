@@ -719,7 +719,7 @@ def run(conn, profile: dict | None = None, only: list[str] | None = None, cfg: d
         signals = fresh_signals(profile, lead.signals, today)
         value, problems = match.score(profile, company, [_signal_dict(s) for s in signals], today)
         if not value:
-            remember_not_fit(conn, lead, problems)
+            remember_not_fit(conn, pid, lead, problems)
             out.not_fit += 1
             continue
         cid = save_company(conn, profile, t, lead, today)

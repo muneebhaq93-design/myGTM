@@ -345,3 +345,39 @@ def test_the_sidebar_switcher_changes_the_active_profile(tmp_path, monkeypatch):
     assert (folder / "active.txt").read_text().strip() == "saas.yaml"
     assert any("SaaS ·" in m.value for m in at.markdown)                 # Today now shows the SaaS workspace
     assert not any("Agencies ·" in m.value for m in at.markdown)
+
+
+# ---- A real engine run (fake finders, no network) where a lead fails the filters --------------
+
+def test_a_real_engine_run_with_a_lead_that_fails_the_filters(tmp_path, monkeypatch):
+    """The whole engine.run, through Find new people, as the Today button calls it: one lead fits,
+    one passes the first check but fails the full one (its country stays unknown), so the run
+    must remember it for THIS profile and carry on. Only the fake Clay finder is on; nothing
+    reaches the internet and no Tavily credit is spent."""
+    agency, _ = two_profiles()
+    agency["sources"] = {k: k == "clay_partners" for k in agency["sources"]}
+    from gtm.sources import clay
+    fits = Lead(name="Bramblewick", source="clay_partners", source_url="https://clay.example/bramblewick",
+                website="https://bramblewick.example", country="UK", headcount="12",
+                what_they_do="A Clay agency for B2B teams",
+                people=[Person("Rosa Lindqvist", "Founder", "https://clay.example/bramblewick")],
+                signals=[Signal("new_service", "Launched a Clay service", "https://bramblewick.example/blog/1", TODAY)])
+    fails = Lead(name="Saltmarsh", source="clay_partners", source_url="https://clay.example/saltmarsh",
+                 website="https://saltmarsh.example", headcount="9", what_they_do="An outbound agency",
+                 people=[Person("Omar Haddad", "Founder", "https://clay.example/saltmarsh")])   # no country
+    monkeypatch.setattr(clay, "fetch", lambda http: [fits, fails])
+    monkeypatch.setattr(clay, "partner_location", lambda http, url: "")   # the country is still unknown
+    conn = db.connect(tmp_path / "t.db")
+
+    result = engine.find_new_people(conn, agency, today=TODAY, cfg={}, http=FakeHttp())
+    assert result.searched and result.run.new_companies == 1 and result.run.not_fit == 1
+    assert [p["name"] for p in result.people] == ["Rosa Lindqvist"]
+    row = conn.execute("SELECT * FROM looked_at WHERE name = 'Saltmarsh'").fetchone()
+    assert (row["profile_id"], row["kind"]) == ("agencies", "not_fit") and "country unknown" in row["reason"]
+    # Nothing half-saved: the misfit is not a company, and the saved one is fully scored.
+    assert [r[0] for r in conn.execute("SELECT name FROM companies")] == ["Bramblewick"]
+    assert conn.execute("SELECT score FROM companies").fetchone()[0] > 0
+    assert db.searches_used(conn, "tavily") == 0 and result.run.tavily_used == 0
+    # Pressing again: the misfit is remembered for this profile, so it is not looked at again.
+    again = engine.find_new_people(conn, agency, today=TODAY, cfg={}, http=FakeHttp())
+    assert again.run.not_fit == 0 and again.people == []
