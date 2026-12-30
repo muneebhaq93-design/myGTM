@@ -321,6 +321,21 @@ def cmd_check_keys(args, conn, cfg):
         print(f"  {marks[status]} {name:<18} {message}")
 
 
+def cmd_recheck_rejected(args, conn, cfg):
+    """Look again (free, no Tavily) at the companies the active profile rejected for a reason."""
+    from .sources import web
+    profile = profiles.load(args.profile) if args.profile else profiles.active()
+    print(f"Profile: {profile['name']}. This spends no Tavily credits.")
+    out = engine.recheck_rejected(conn, profile, args.reason, http=web.session(), cfg=cfg)
+    print(f"Checked again: {len(out['checked'])}")
+    print(f"  now kept: {', '.join(out['kept']) or 'none'}")
+    for name, why in out["still_rejected"].items():
+        print(f"  still rejected: {name} ({why})")
+    if out["not_found"]:
+        print(f"  not listed by any finder that is on: {', '.join(out['not_found'])}")
+    print(f"New people waiting for Today: {out['run'].new_people}")
+
+
 def cmd_rescore(args, conn, cfg):
     fits = engine.rescore(conn)
     print(f"Scored every company with the active profile: {fits} fit")
@@ -467,6 +482,9 @@ def main(argv=None):
     rf = sub.add_parser("remove-funds", help="Remove SEC Form D funds, banks and property companies (asks first)")
     rf.add_argument("--yes", action="store_true", help="Really remove them (a backup is made first)")
     sub.add_parser("recheck-hiring", help="Remove job-ad signals whose job page is gone")
+    rr = sub.add_parser("recheck-rejected", help="Look again (free) at companies rejected for a reason, e.g. country")
+    rr.add_argument("--reason", default="country", help="A word in the rejection reason (default: country)")
+    rr.add_argument("--profile", help="The profile file, e.g. my-agencies.yaml (default: the active one)")
     sub.add_parser("profiles", help="List saved ICP profiles (* = active)")
     u = sub.add_parser("use-profile", help="Choose the active ICP profile"); u.add_argument("file")
     sp = sub.add_parser("show-profile", help="Show a profile and check it for problems")
@@ -491,6 +509,7 @@ def main(argv=None):
         "delete-person": cmd_delete_person, "list": cmd_list, "people": cmd_people,
         "discover": cmd_discover, "remove-funds": cmd_remove_funds, "tidy-people": cmd_tidy_people, "icebreaker": cmd_icebreaker, "rescore": cmd_rescore, "add-daily": cmd_add_daily,
         "check-keys": cmd_check_keys, "recheck-hiring": cmd_recheck_hiring,
+        "recheck-rejected": cmd_recheck_rejected,
         "profiles": cmd_profiles, "use-profile": cmd_use_profile, "show-profile": cmd_show_profile,
         "new-profile": cmd_new_profile, "split-profile": cmd_split_profile,
     }[args.cmd](args, conn, cfg)

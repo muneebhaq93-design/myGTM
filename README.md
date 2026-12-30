@@ -45,6 +45,7 @@ Keep several profiles (say, agency owners and SaaS founders): each one is its ow
 | **Profiles = workspaces** | Each profile has its own companies, people, signals, scores, finders and Today. A switcher at the top of the sidebar changes profile on every page; **+ New profile** creates an empty workspace. A company that clearly belongs to another group (e.g. SaaS in an agency profile) is not added and goes on a "Skipped: wrong group" list. Nobody you contacted or marked Not a fit in one profile is ever added in another |
 | **All profiles** | A read-only overview: numbers per profile side by side with a total (people, to connect, request sent, connected, in conversation), the shared connection counter, and every follow-up due today, tagged by profile |
 | **Find new people** | One button per profile adds up to its `people_per_run` (default 10) new decision makers to Today, best score first: queued people first (free), new searches only when the queue is empty. It says beforehand whether it may spend Tavily credits, and shows "Added today · Queued · Tavily credits left" |
+| **Paste a directory page** | Copy a list of agencies from any directory page and paste it on Today: names and websites are picked out of the text (the directory is never fetched), each company's own website is read for its country and founders, the profile's filters decide, and founders join the queue |
 | **24-hour connection counter** | "Connections sent in the last 24 hours: 7 / 20 (Agencies 3 · SaaS 4)", across every profile (one LinkedIn account), on a rolling 24 hours. Amber from 15, red at 20 with "Next free slot at…", and a confirm step before marking more. The limit is in `config.yaml` |
 | **Today** | The people added today, follow-ups due, and earlier people you haven't contacted yet, for the chosen profile |
 | **People** | Your permanent list: status, notes, follow-up dates, history and sources for each person |
@@ -153,6 +154,7 @@ python -m gtm export-csv             # people, for Google Sheets
 python -m gtm check-keys             # test each free key in .env with one cheap call
 python -m gtm check-dates            # check each signal's date against its source page
 python -m gtm rescore                # score every company again with the active profile
+python -m gtm recheck-rejected --profile my-profile.yaml   # look again (free) at companies rejected for their country
 python -m gtm recheck-hiring         # remove job-ad signals whose job page is gone
 python -m gtm tidy-people            # people who aren't decision makers or over the limit (asks first)
 python -m gtm remove-funds           # remove SEC Form D funds and property companies (asks first)

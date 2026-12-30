@@ -2,11 +2,13 @@
 
 Each directory page holds its data as JSON inside the page (a "__NUXT_DATA__" block): a
 flat list where objects point to other items by their position. We read each partner's
-name, website, location and description. No dates there, so no signals from this source."""
+name, website, location and description. The directory gives no dates, so its one signal,
+"Clay solutions partner", is dated the day we saw them listed (see partner_signal)."""
 import json
 import re
+from datetime import date
 
-from . import Lead, web
+from . import Lead, Signal, web
 
 LIST_URL = "https://www.clay.com/en/experts?page={page}"
 PARTNER_URL = "https://www.clay.com/en/experts/partner/{slug}"
@@ -61,7 +63,15 @@ def parse_page(page_html: str) -> list[Lead]:
     return leads
 
 
-def fetch(http) -> list[Lead]:
+def partner_signal(partner_url: str, seen_on: str) -> Signal:
+    """'Listed as a Clay solutions partner', dated the day we saw the listing (renewed each run)."""
+    return Signal("clay_partner", "Listed as a Clay solutions partner", partner_url, seen_on,
+                  detail=f"Seen in the Clay partner directory on {seen_on}", confidence="medium")
+
+
+def fetch(http, today: str | None = None) -> list[Lead]:
+    """Every partner in the directory, each with its "Clay solutions partner" signal."""
+    seen_on = today or date.today().isoformat()
     leads, seen = [], set()
     for page in range(1, MAX_PAGES + 1):
         r = web.get(http, LIST_URL.format(page=page))
@@ -71,6 +81,8 @@ def fetch(http) -> list[Lead]:
         if not new:
             break   # past the last page
         seen.update(l.source_url for l in new)
+        for lead in new:
+            lead.signals.append(partner_signal(lead.source_url, seen_on))
         leads += new
     return leads
 

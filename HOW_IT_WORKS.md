@@ -81,6 +81,24 @@ When no ICP profile exists yet, a **Go to Define ICP** button takes you to the n
   Medium = one source says it. Low = we worked it out ourselves, or the source looks off
   (for example its date does not match).
 
+## Paste a directory page (Today)
+
+Found a good list of agencies on a directory you can browse but My GTM cannot read? Select the
+list on that page, copy it (Ctrl+C), open **Paste a directory page** on Today and paste it.
+My GTM never opens that directory: it only reads the text you pasted.
+
+- It picks out each company's **name** and its **own website**. It skips the directory's own
+  links (a site linked on several lines with different pages), social sites, company databases
+  and email addresses, and shows you what it found before you press anything.
+- Lines next to a company like "Stockholm, Sweden · 12 employees" are kept as its details, so
+  it can get its country from them.
+- **Add to queue** saves them for the profile you are in and reads each company's own website
+  (its country, size and founders on About/Team pages). The profile's filters and the
+  wrong-group check decide, as for any company found. Founders found join this profile's queue,
+  so the next Find new people press adds them, free.
+- It says first whether it may spend Tavily credits (founder and news look-ups, 2 per company);
+  switch on **No Tavily credits** to spend none.
+
 ## Profiles are separate workspaces
 
 A **profile** says who you want to meet (see "Your ICP profile" below). Each profile is also
@@ -271,6 +289,11 @@ Every profile uses the same standard filters, like a Sales Navigator search:
   "Partner" is not an owner. "Executive officer" (how SEC Form D filings name the people
   running a company) counts as CEO-level. "ABM" and "account-based" count as marketing.
   Only these people get added.
+- **Also counts as a decision maker** (`decision_maker_titles`, optional): extra job titles that
+  count for this profile on top of the seniority, e.g. Partner, Principal, Managing Partner. A
+  whole-word match, but not with a junior word in the title ("Partner Manager", "Channel Partner
+  Lead" and "Principal Consultant" do not count). They rank just after CEO, and the website
+  reader picks them up from About and Team pages.
 - **Max people per company** (`max_people_per_company`, default 2): the best titles are kept
   first (owner, founder, CEO, then VP, Head...).
 - **People per press** (`people_per_run`, default 10): how many new people one press of Find
@@ -416,6 +439,22 @@ or two minutes and prints what each source gave.
 
 A missing key only skips that source, with a message saying which key to add. Copy
 `.env.example` to `.env` and fill in what you have. `.env` is never put on GitHub.
+
+**Countries.** A location counts for a region when it names the country ("Boston, United
+States"), or, without a country, by a US state or Canadian province after a comma ("Malvern, PA",
+"Boston, Massachusetts", "Toronto, ON") or a big city ("Amsterdam", "Dubai", "Copenhagen"). A
+company with no location at all gets one from its own website when it can: a structured address,
+a US street address, or "based in / headquartered in ...". Vague places ("Global", "Europe")
+never match. `python -m gtm recheck-rejected --profile my-profile.yaml` looks again, for free (no
+Tavily), at the companies a profile rejected for their country, with today's rules.
+
+**Directory leads without a website** (the HubSpot directory, a pasted page): the website is
+found from the name for free (its name as a web address, e.g. `acme.com`, `acme.io`), and kept
+only if that site's title names the company and it is not a parked domain. It is saved as a
+**low-confidence** fact, because we worked it out. The HubSpot finder reads partner pages and the
+partner names inside its list pages ("The 23 Best ... Agencies in Utah"), never the list titles.
+The web-mention finder skips list articles ("Top 10 Best Clay Agencies in Denmark") and company
+databases, counts the phrase's words in any order, and takes the country from the result's title.
 
 **The rules it follows:**
 

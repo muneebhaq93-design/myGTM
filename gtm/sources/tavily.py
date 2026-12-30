@@ -171,7 +171,25 @@ def job_ads(http, conn, company: str, keywords: list[str], limits: dict) -> list
 # Directories and social sites name many companies, so a mention there is not the company's own page.
 NOT_A_COMPANY_SITE = ["facebook.com", "instagram.com", "twitter.com", "x.com", "youtube.com", "tiktok.com",
                       "wikipedia.org", "reddit.com", "yelp.", "tripadvisor.", "indeed.", "glassdoor.",
-                      "yell.com", "google.", "amazon.", "medium.com", "trustpilot.", "pinterest."]
+                      "yell.com", "google.", "amazon.", "medium.com", "trustpilot.", "pinterest.",
+                      # company databases and agency directories: they list companies, they are not one
+                      "zoominfo.", "crunchbase.", "agencycluster.", "clutch.co", "g2.com", "capterra.",
+                      "goodfirms.", "sortlist.", "designrush.", "upwork.", "tavily.com", "apollo.io", "rocketreach."]
+# A title that is a list of companies ("Top 10 Best Clay Agencies in Denmark", "8 Best GTM
+# Agencies in the Netherlands") is an article about many companies, not one company's own page.
+LIST_TITLE = re.compile(r"\b(?:top|best)\s+\d+\b|\b\d+\s+(?:best|top)\b|\bbest\b.*\b(?:agencies|companies|firms|providers)\b",
+                        re.I)
+
+
+def says_phrase(text: str, phrase: str) -> bool:
+    """Every word of the phrase is in the text as a whole word (any order, a plural counts):
+    "Clay agency" matches "Clay Enrichment Agency" and "agencies that build on Clay"."""
+    t = (text or "").lower()
+    for word in re.findall(r"[a-z0-9]+", phrase.lower()):
+        forms = {word, word + "s", word[:-1] + "ies" if word.endswith("y") else word + "es"}
+        if not any(re.search(rf"(?<![a-z0-9]){re.escape(f)}(?![a-z0-9])", t) for f in forms):
+            return False
+    return True
 
 
 def _site_name(title: str, host: str, phrase: str) -> str:
@@ -184,9 +202,13 @@ def _site_name(title: str, host: str, phrase: str) -> str:
     return label.replace("-", " ").title()
 
 
-def parse_mentions(results: list[dict], phrase: str) -> list[Lead]:
-    """One lead per company site that says the phrase. The signal needs the page's real date:
-    from Tavily, or (no date given) the engine reads it from the page itself later."""
+def parse_mentions(results: list[dict], phrase: str, regions: list[str] | None = None) -> list[Lead]:
+    """One lead per company site that says the phrase. Skipped: social sites, company databases
+    and directories, and list articles ("Top 10 Best ... Agencies"). The country comes from the
+    result itself when it names one of your regions (else, later, from the company's own site).
+    The signal needs the page's real date: from Tavily, or (no date given) the engine reads it
+    from the page itself later."""
+    from ..clean import mentions_region
     leads = []
     for r in results:
         url = r.get("url") or ""
@@ -194,12 +216,15 @@ def parse_mentions(results: list[dict], phrase: str) -> list[Lead]:
         text = f"{r.get('title', '')} {r.get('content', '')}"
         if not host or web.is_linkedin(url) or any(d in host for d in NOT_A_COMPANY_SITE):
             continue
-        if phrase.lower() not in text.lower():
+        if LIST_TITLE.search(r.get("title") or "") or not says_phrase(text, phrase):
             continue
         when = result_date(r)
         signal = Signal("web_mention", f'Says "{phrase}"', url, when or "", detail=(r.get("content") or "")[:300])
         leads.append(Lead(name=_site_name(r.get("title") or "", host, phrase), source="web_mention",
                           source_url=url, website=f"https://{host}", what_they_do=(r.get("content") or "")[:600],
+                          # The title says it best ("... for Norway & the Nordics"), then the snippet.
+                          country=(mentions_region(r.get("title") or "", regions)
+                                   or mentions_region(r.get("content") or "", regions) or "") if regions else "",
                           signals=[signal] if when else [],
                           extra={} if when else {"undated_mention": (phrase, url)}))
     return leads
@@ -208,7 +233,7 @@ def parse_mentions(results: list[dict], phrase: str) -> list[Lead]:
 def mentions(http, conn, phrase: str, regions: list[str], limits: dict) -> list[Lead]:
     where = " OR ".join(regions[:4])
     results = search(http, conn, f'"{phrase}" {where}'.strip(), limits, max_results=10)
-    return parse_mentions(results, phrase)
+    return parse_mentions(results, phrase, regions)
 
 
 def find(http, conn, query: str, limits: dict, max_results: int = 10) -> list[dict]:

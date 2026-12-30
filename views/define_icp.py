@@ -76,6 +76,8 @@ def collect() -> dict:
     p["about_me"] = about_me.normalize({f: get(f"me_{f}", (p.get("about_me") or {}).get(f)) for f in about_me.FIELDS})
     p["seniority"] = get("seniority", p["seniority"])
     p["functions"] = get("functions", p["functions"])
+    p["decision_maker_titles"] = [str(x).strip() for x in get("extra_titles", p.get("decision_maker_titles") or [])
+                                  if str(x).strip()]
     p["hiring_keywords"] = get("hiring", p["hiring_keywords"])
     p["exclusions"] = get("exclusions", p["exclusions"])
     p["web_phrases"] = get("phrases", p.get("web_phrases") or [])
@@ -319,6 +321,12 @@ with card("icp_person"):
                   format_func=lambda f: profiles.FUNCTIONS[f][0], placeholder="Any function",
                   help="VP, Head, Director and Manager only count in these functions. "
                        "Owners, founders and C-level always count.")
+    titles = draft.get("decision_maker_titles") or []
+    st.multiselect("Also counts as a decision maker (job titles)", sorted(set(titles) | {
+                       "Co-founder", "Managing Partner", "Partner", "Principal", "Managing Director"}),
+                   default=titles, key=k("extra_titles"), accept_new_options=True, placeholder="e.g. Partner, Principal",
+                   help="On top of the seniority above, for this profile only. A whole-word match: \"Partner\" "
+                        "counts, but not with a junior word in the title (\"Partner Manager\", \"Channel Partner Lead\").")
     a, b = st.columns(2)
     a.multiselect("Job ads that count as a hiring signal", draft["hiring_keywords"], default=draft["hiring_keywords"],
                   key=k("hiring"), accept_new_options=True, placeholder="e.g. revops, seo, copywriter")

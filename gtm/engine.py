@@ -30,10 +30,10 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from . import clean, db, match, profiles
+from . import clean, db, library, match, profiles
 from .config import load_config
-from .sources import (Lead, Signal, SkipSource, ats, clay, companies_house, funding, hn, hubspot, osm, pages, sec, site,
-                      tavily, web, yc)
+from .sources import (Lead, Signal, SkipSource, ats, clay, companies_house, funding, hn, hubspot, osm, pages, pasted,
+                      sec, site, tavily, web, yc)
 
 
 @dataclass
@@ -126,6 +126,12 @@ def save_signal(conn, company_id: int, s, source: str) -> bool:
     if not s.date or s.kind not in db.SIGNAL_KINDS:
         return False   # no real date = no signal
     new = db.add_signal(conn, company_id, s.kind, s.title, s.detail, s.url, s.date, source)
+    if not new and (library.SIGNALS.get(s.kind) or {}).get("renews"):
+        # A "still listed" signal (e.g. Clay partner): seeing it again moves its date forward.
+        conn.execute("UPDATE signals SET signal_date = ?, source_date = ? WHERE company_id = ? AND kind = ? "
+                     "AND title = ? AND url = ? AND signal_date < ?",
+                     (s.date, s.date, company_id, s.kind, s.title, s.url, s.date))
+        conn.commit()
     if new:
         conn.execute("UPDATE signals SET confidence = ?, source_date = ?, date_check = ? "
                      "WHERE company_id = ? AND kind = ? AND title = ? AND url = ?",
@@ -289,7 +295,8 @@ def check_boards(conn, http, profile: dict, today, out: "Run", recheck_days: int
                    + (f", {dropped} wrong boards removed (not theirs)" if dropped else ""))
 
 
-def gather(conn, http, profile: dict, cfg: dict, lim: dict, only: list[str] | None, out: Run) -> list[Lead]:
+def gather(conn, http, profile: dict, cfg: dict, lim: dict, only: list[str] | None, out: Run,
+           today: str | None = None) -> list[Lead]:
     """Ask every source that is on for leads. A source that fails or has no key is skipped."""
     regions = profiles.region_terms(profile)
     uk_wanted = any(not t["regions"] or clean.mentions_region("UK", t["regions"]) for t in profile["company_types"])
@@ -300,21 +307,27 @@ def gather(conn, http, profile: dict, cfg: dict, lim: dict, only: list[str] | No
         "sec_form_d": lambda: sec.fetch(http, lim["sec_filings_per_run"]),
         "yc": lambda: yc.fetch(http),
         "hn_hiring": lambda: [l for l in hn.fetch(http) if hn.matches_hiring_keywords(l, profile["hiring_keywords"])],
-        "clay_partners": lambda: clay.fetch(http),
+        "clay_partners": lambda: clay.fetch(http, today),
         "hubspot_partners": lambda: hubspot.fetch(http, conn, profile, lim, max_searches=min(4, tavily_left(conn, lim))),
         "companies_house": lambda: ([l for t in profile["company_types"] for kw in t["keywords"][:3]
                                      for l in companies_house.search(http, kw)] if uk_wanted else []),
         "openstreetmap": lambda: osm.fetch(http, conn, profile),
         "web_mention": lambda: web_mentions(http, conn, profile, lim),
+        # Your own input, not a finder: companies from a directory page you pasted on Today.
+        "pasted": lambda: pasted.leads(conn, profiles.id_of(profile), profile),
     }
     labels = {"jobs": "Job boards you listed in config.yaml", "web_mention": "Web mentions of your phrases",
-              **profiles.SOURCES}
+              "pasted": "Companies from a page you pasted", **profiles.SOURCES}
     leads = []
     for key, fetch in sources.items():
         if only and key not in only:
             continue
         if key == "jobs":
             on = any(profiles.source_on(profile, k) for k in ("greenhouse", "lever", "ashby"))
+        elif key == "pasted":        # used whenever you pasted something for this profile
+            if not pasted.waiting(conn, profiles.id_of(profile)):
+                continue
+            on = True
         elif key == "web_mention":   # a signal that uses Tavily, not a source of its own
             on = signal_on(profile, "web_mention") and profiles.source_on(profile, "tavily")
             if not on:
@@ -394,9 +407,15 @@ def enrich(conn, http, profile: dict, lim: dict, lead: Lead, searches: dict, out
     """Fill in what the first source did not say, from free places."""
     if lead.source == "clay_partners" and not lead.country:
         lead.country = clay.partner_location(http, lead.source_url)
+    # Leads that came without a website (the HubSpot directory, a pasted page): find it from the
+    # name, for free, and keep it only if that site names the company (site.find_website).
+    if not lead.website and profiles.source_on(profile, "company_pages"):
+        lead.website = site.find_website(http, lead.name)
+        lead.extra["website_guessed"] = bool(lead.website)   # our own find: low confidence
     if lead.website and profiles.source_on(profile, "company_pages"):
-        found = site.read(http, lead.website, lead.name)
+        found = site.read(http, lead.website, lead.name, extra_titles=profile.get("decision_maker_titles"))
         lead.what_they_do = lead.what_they_do or found["description"]
+        lead.country = lead.country or found["location"]   # e.g. a directory lead with no country
         lead.founded_year = lead.founded_year or (found["founded_year"] if (found["founded_year"] or 0) >= 1950 else None)
         if not lead.headcount and found["headcount"]:
             lead.headcount = found["headcount"]
@@ -465,7 +484,8 @@ def save_company(conn, profile: dict, t: dict, lead: Lead, today) -> int:
     for field_name, value in (("website", lead.website), ("country", country), ("location", lead.country),
                               ("founded_year", lead.founded_year), ("last_funding", lead.last_funding)):
         if value:
-            db.add_fact(conn, cid, field_name, value, src)
+            guessed = field_name == "website" and bool(lead.extra.get("website_guessed"))
+            db.add_fact(conn, cid, field_name, value, lead.website if guessed else src, inferred=guessed)
     if lead.headcount:
         value, guessed = clean.normalize_headcount(lead.headcount)
         db.add_fact(conn, cid, "headcount", value, lead.extra.get("site_page") or src,
@@ -638,8 +658,11 @@ def without_tavily(profile: dict) -> dict:
 
 
 def run(conn, profile: dict | None = None, only: list[str] | None = None, cfg: dict | None = None,
-        http=None, today=None, tavily_on: bool = True) -> Run:
-    """One engine run. tavily_on=False (discover --no-search) spends no Tavily credits."""
+        http=None, today=None, tavily_on: bool = True, recheck: set[str] | None = None) -> Run:
+    """One engine run. tavily_on=False (discover --no-search) spends no Tavily credits.
+    recheck = a set of company keys (domain or name): only those NEW companies are looked at,
+    even if they were looked at recently (see recheck_rejected). Saved companies still get
+    their new signals, as in every run."""
     profile = profile or profiles.active()
     if not tavily_on:
         profile = without_tavily(profile)
@@ -663,7 +686,7 @@ def run(conn, profile: dict | None = None, only: list[str] | None = None, cfg: d
     lim = {**lim, "used_before": used_before,
            "run_left": min(lim["tavily_per_run"],
                            tavily.searches_left(conn, lim["tavily_monthly"], lim["tavily_keep_spare"]))}
-    leads = gather(conn, http, profile, cfg, lim, only, out)
+    leads = gather(conn, http, profile, cfg, lim, only, out, today)
     out.found = len(leads)
 
     # 3. Known companies: only their new signals and people.
@@ -677,7 +700,10 @@ def run(conn, profile: dict | None = None, only: list[str] | None = None, cfg: d
             if t:
                 out.new_people += save_people(conn, profile, row["id"], t["key"], lead.people)
             continue
-        if looked_at_recently(conn, pid, _key(lead.name, lead.website), lim["recheck_after_days"]):
+        if recheck is not None:
+            if _key(lead.name, lead.website) not in recheck:
+                continue   # a re-check only looks at the companies it was asked to
+        elif looked_at_recently(conn, pid, _key(lead.name, lead.website), lim["recheck_after_days"]):
             continue
         # Wrong group: e.g. a SaaS company in an agency profile is not added at all.
         why = match.wrong_group(profile, lead.as_company(), lead.source)
@@ -742,9 +768,38 @@ def run(conn, profile: dict | None = None, only: list[str] | None = None, cfg: d
     if waiting:
         out.log.append(f"- {waiting} more companies look like a fit; the next runs will look at them")
     rescore(conn, profile, today)
+    pasted.done(conn, pid)   # pasted companies that are now saved or on the didn't-fit list
     out.tavily_used = db.searches_used(conn, "tavily") - used_before   # every search is counted as it is made
     if out.tavily_used or profiles.source_on(profile, "tavily"):
         out.tavily_after = tavily_status(conn, http, cfg)   # read the account again at the end
+    return out
+
+
+def recheck_rejected(conn, profile: dict, word: str = "country", http=None, cfg: dict | None = None,
+                     today=None) -> dict:
+    """Look again at the companies this profile rejected for a reason containing `word` (e.g.
+    after the country rule learnt US states and big cities). FREE: Tavily is off, so only the
+    finders' own lists and the companies' websites are read. Each one is checked with today's
+    rules: it is saved if it fits now, or stays on the didn't-fit list with its new reason.
+    Returns {"checked": [...names], "kept": [...], "still_rejected": {name: reason}, "not_found": [...]}"""
+    pid = profiles.id_of(profile)
+    rows = [dict(r) for r in conn.execute("SELECT * FROM looked_at WHERE profile_id = ? AND kind = 'not_fit' "
+                                          "AND reason LIKE ?", (pid, f"%{word}%"))]
+    keys = {r["key"] for r in rows}
+    result = run(conn, profile, cfg=cfg, http=http, today=today, tavily_on=False, recheck=keys)
+    out = {"checked": [r["name"] for r in rows], "kept": [], "still_rejected": {}, "not_found": [], "run": result}
+    for r in rows:
+        company = db.find_company(conn, pid, r["name"], r["key"] if "." in r["key"] else None)
+        again = conn.execute("SELECT reason, checked_on FROM looked_at WHERE profile_id = ? AND key = ?",
+                             (pid, r["key"])).fetchone()
+        if company:
+            out["kept"].append(r["name"])
+            conn.execute("DELETE FROM looked_at WHERE profile_id = ? AND key = ?", (pid, r["key"]))
+        elif again and again["checked_on"] != r["checked_on"]:
+            out["still_rejected"][r["name"]] = again["reason"]
+        else:
+            out["not_found"].append(r["name"])   # no finder that is on lists it any more
+    conn.commit()
     return out
 
 

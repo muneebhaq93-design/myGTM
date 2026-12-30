@@ -2,6 +2,7 @@
 
 - normalize_headcount: "~30" -> "11-50" (and says whether that was a guess)
 - country_from_hq:     "Manchester, UK" -> "UK"
+- place_country:       "Boston, Massachusetts" -> "US", "Toronto, ON" -> "Canada", "Dubai" -> "UAE"
 - date rules:          check that a signal's date matches its source's date
 """
 import re
@@ -105,14 +106,73 @@ def iso_codes(region: str) -> list[tuple[str, str]]:
     return out
 
 
+# Places that tell you the country when a location gives no country name, e.g. a directory that
+# says "Boston, Massachusetts" or "Toronto, ON". Plain geography for anyone, not one person's ICP.
+US_STATES = {
+    "AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California", "CO": "Colorado",
+    "CT": "Connecticut", "DE": "Delaware", "FL": "Florida", "GA": "Georgia", "HI": "Hawaii", "ID": "Idaho",
+    "IL": "Illinois", "IN": "Indiana", "IA": "Iowa", "KS": "Kansas", "KY": "Kentucky", "LA": "Louisiana",
+    "ME": "Maine", "MD": "Maryland", "MA": "Massachusetts", "MI": "Michigan", "MN": "Minnesota",
+    "MS": "Mississippi", "MO": "Missouri", "MT": "Montana", "NE": "Nebraska", "NV": "Nevada",
+    "NH": "New Hampshire", "NJ": "New Jersey", "NM": "New Mexico", "NY": "New York", "NC": "North Carolina",
+    "ND": "North Dakota", "OH": "Ohio", "OK": "Oklahoma", "OR": "Oregon", "PA": "Pennsylvania",
+    "RI": "Rhode Island", "SC": "South Carolina", "SD": "South Dakota", "TN": "Tennessee", "TX": "Texas",
+    "UT": "Utah", "VT": "Vermont", "VA": "Virginia", "WA": "Washington", "WV": "West Virginia",
+    "WI": "Wisconsin", "WY": "Wyoming", "DC": "District of Columbia"}
+CANADA_PROVINCES = {
+    "AB": "Alberta", "BC": "British Columbia", "MB": "Manitoba", "NB": "New Brunswick",
+    "NL": "Newfoundland and Labrador", "NS": "Nova Scotia", "ON": "Ontario", "PE": "Prince Edward Island",
+    "QC": "Quebec", "SK": "Saskatchewan", "NT": "Northwest Territories", "NU": "Nunavut", "YT": "Yukon"}
+# Big cities, named as a whole word anywhere (only ones that are not also a common word or a
+# well-known city in another country).
+CITIES = {
+    "US": ["New York City", "NYC", "San Francisco", "Los Angeles", "Chicago", "Boston", "Seattle", "Austin",
+           "Denver", "Miami", "Atlanta", "Philadelphia", "San Diego", "San Jose", "Dallas", "Houston",
+           "Brooklyn", "Silicon Valley", "Salt Lake City", "Nashville", "Raleigh", "Pittsburgh"],
+    "Canada": ["Toronto", "Vancouver", "Montreal", "Montréal", "Calgary", "Ottawa", "Edmonton", "Winnipeg"],
+    "UK": ["London", "Manchester", "Edinburgh", "Glasgow", "Bristol", "Leeds", "Liverpool", "Belfast"],
+    "Ireland": ["Dublin", "Galway", "Limerick"],
+    "Netherlands": ["Amsterdam", "Rotterdam", "Utrecht", "The Hague", "Eindhoven"],
+    "Sweden": ["Stockholm", "Gothenburg", "Malmö", "Malmo"], "Norway": ["Oslo", "Bergen"],
+    "Denmark": ["Copenhagen", "Aarhus"], "Finland": ["Helsinki", "Espoo", "Tampere"], "Iceland": ["Reykjavik"],
+    "UAE": ["Dubai", "Abu Dhabi", "Sharjah"],
+}
+
+
+def place_country(text: str | None) -> str | None:
+    """The country a location points to when it has no country name, or None.
+      'Malvern, PA' / 'Boston, Massachusetts' -> 'US'   (a state, as the part after a comma)
+      'Toronto, ON' / 'Vancouver, British Columbia' -> 'Canada'
+      'Amsterdam', 'Based in Dubai' -> 'Netherlands', 'UAE'   (a big city, as a whole word)"""
+    t = text or ""
+    parts = [x.strip() for x in t.split(",")][1:]   # the parts after the first comma ("City, ST")
+    for part in parts:
+        if part in US_STATES or part in US_STATES.values():
+            return "US"
+        if part in CANADA_PROVINCES or part in CANADA_PROVINCES.values():
+            return "Canada"
+    for country, cities in CITIES.items():
+        if any(re.search(rf"(?<![A-Za-z]){re.escape(c)}(?![A-Za-z])", t) for c in cities):
+            return country
+    return None
+
+
 def mentions_region(text: str | None, regions: list[str]) -> str | None:
     """Does a location text name one of the regions? Returns the region it matched, or None.
     'London, England, United Kingdom' with regions [US, UK] -> 'UK'.
-    Short codes like 'US' must be in capitals, so the word "us" in a sentence does not count."""
+    Short codes like 'US' must be in capitals, so the word "us" in a sentence does not count.
+    A location without a country name is matched by its state, province or big city
+    (place_country): 'Boston, Massachusetts' with [US] -> 'US'."""
     for region in regions:
-        for name in country_aliases(region):
+        # The region's own name counts too: a company saved as "Nordics" is in the Nordics.
+        for name in dict.fromkeys([region, *country_aliases(region)]):
             flags = 0 if len(name) <= 3 else re.IGNORECASE
             if re.search(rf"(?<![A-Za-z]){re.escape(name)}(?![A-Za-z])", text or "", flags):
+                return region
+    place = place_country(text)
+    if place:
+        for region in regions:
+            if any(a.lower() in (n.lower() for n in country_aliases(place)) for a in country_aliases(region)):
                 return region
     return None
 

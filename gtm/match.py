@@ -191,17 +191,29 @@ def _counts(profile: dict, level: str, title: str) -> bool:
     return any(_has(t, w.strip()) for f in profile["functions"] for w in profiles.FUNCTIONS[f][1])
 
 
+def extra_title(profile: dict, title: str | None) -> bool:
+    """Does the title hold one of the profile's decision_maker_titles (e.g. 'Partner', as a whole
+    word) and no junior word ('Partner Manager' does not count)?"""
+    t = (title or "").lower()
+    if not t or any(_has(t, w) for w in profiles.JUNIOR_WORDS):
+        return False
+    return any(_has(t, str(x).strip().lower()) for x in profile.get("decision_maker_titles") or [])
+
+
 def is_decision_maker(profile: dict, title: str | None) -> bool:
-    """True if any level in the title counts for the profile. No title = not a decision maker
-    (a title is never assumed)."""
-    return any(_counts(profile, level, title or "") for level in levels_of(title))
+    """True if any level in the title counts for the profile, or it is one of the profile's own
+    decision_maker_titles. No title = not a decision maker (a title is never assumed)."""
+    return any(_counts(profile, level, title or "") for level in levels_of(title)) or extra_title(profile, title)
 
 
 def title_rank(profile: dict, title: str | None) -> tuple:
     """Sort key, best first: the best counting level (owner, founder, CEO... in that order),
-    then titles that hold more of them ('Founder & CEO' before 'Founder')."""
+    then titles that hold more of them ('Founder & CEO' before 'Founder'). A profile's own
+    decision_maker_titles ('Partner') rank just after CEO."""
     order = list(profiles.SENIORITY)
     counting = [order.index(level) for level in levels_of(title) if _counts(profile, level, title or "")]
+    if extra_title(profile, title):
+        counting.append(order.index("ceo") + 0.5)
     return (min(counting) if counting else len(order), -len(counting))
 
 

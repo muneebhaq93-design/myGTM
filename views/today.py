@@ -214,6 +214,40 @@ if found:
         with st.expander("What each source found"):
             st.text("\n".join(found["log"]))
 
+# ---- "Paste a directory page": companies from text YOU copied (the page is never fetched) -----
+with st.expander("Paste a directory page"):
+    st.caption(f"Copy a list of companies from any directory page (select it, Ctrl+C) and paste it here. "
+               f"My GTM picks out their names and websites from the text and never opens that directory. "
+               f"Each company's own website is then read for its country and founders, {profile['name']}'s "
+               f"filters decide, and the founders found join this profile's queue for Find new people.")
+    pasted_text = st.text_area("Pasted text", key="paste_text", height=160, label_visibility="collapsed",
+                               placeholder="Acme Growth\nBoston, MA · 12 people\nacmegrowth.com\n...")
+    from gtm.sources import pasted as pasted_source
+    preview = pasted_source.parse(pasted_text) if pasted_text.strip() else []
+    if pasted_text.strip():
+        st.caption(f"Found {len(preview)} companies: " + ", ".join(f"{c['name']} ({c['website'].removeprefix('https://')})"
+                                                                  for c in preview[:12]) + (" ..." if len(preview) > 12 else ""))
+    paste_cost = 0 if no_credits else min(engine.limits()["tavily_per_run"], 2 * len(preview)) if engine.may_spend(profile) else 0
+    st.caption("Free: only their own websites are read." if not paste_cost else
+               f"**This may spend up to {paste_cost} Tavily credits** (founder and news look-ups, 2 per company). "
+               "Switch on No Tavily credits above to spend none.")
+    if st.button("Add to queue", disabled=not preview, icon=":material/playlist_add:"):
+        with st.status("Reading their websites…", expanded=True) as box:
+            added = pasted_source.save(conn, pid_profile, preview)
+            st.write(f"{added} new companies (the rest are already in this profile or already pasted).")
+            run_result = engine.run(conn, profile, only=["pasted"], tavily_on=not no_credits)
+            box.update(label=f"{run_result.new_companies} companies kept, {run_result.new_people} people queued",
+                       state="complete")
+        st.session_state["paste_result"] = {"kept": run_result.new_companies, "people": run_result.new_people,
+                                            "not_fit": run_result.not_fit, "wrong_group": run_result.wrong_group,
+                                            "credits": run_result.tavily_used, "log": run_result.log}
+        st.session_state.pop("paste_text", None)
+        st.rerun()
+    if st.session_state.get("paste_result"):
+        r = st.session_state["paste_result"]
+        st.success(f"{r['kept']} companies kept and {r['people']} founders added to the queue; {r['not_fit']} did not "
+                   f"fit and {r['wrong_group']} were another group (see Companies). Tavily credits used: {r['credits']}.")
+
 # ---- Undo message after "Not a fit" ------------------------------------------------------
 last = st.session_state.get("last_not_fit")
 if last:

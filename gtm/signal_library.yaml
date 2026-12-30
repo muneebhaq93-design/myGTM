@@ -77,6 +77,19 @@ signals:
     points: 35
     fits: [agency, startup]
 
+  clay_partner:
+    name: Clay solutions partner
+    description: >
+      Listed in Clay's partner directory. The directory gives no dates, so it is dated the day
+      My GTM last saw them listed, and renewed every time they are seen again: it stays fresh
+      while they are listed and fades if they drop off.
+    sources: [clay_partners]
+    fetcher: gtm.sources.clay:partner_signal
+    fresh_days: 30
+    points: 20
+    fits: [agency]
+    renews: true
+
   news:
     name: News, interview or podcast
     description: A dated news story that names the company (Tavily news search).

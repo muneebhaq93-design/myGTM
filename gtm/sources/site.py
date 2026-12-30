@@ -7,6 +7,8 @@ What we read, all with plain rules:
   - tech stack         tools whose scripts are on the page (HubSpot, Salesforce, Intercom...)
   - job boards         Greenhouse / Lever / Ashby links on the careers page
   - people             names with a title next to them (team pages, structured data)
+  - location           where they are: a schema.org address, a US address ("Boston, MA 02110"),
+                       or "based in / headquartered in ..." (so a lead with no country gets one)
   - blog signals       posts with a real date (in the link or the page) about a launch,
                        new service, partner badge or client win
 Never used for linkedin.com (web.get refuses it).
@@ -67,9 +69,18 @@ def _own_title(title: str, company: str) -> bool:
     return not re.search(r"\bat\b|@|,|\||\bfor\b", title)
 
 
-def people(page_html: str, page_url: str, company: str = "") -> list[Person]:
+def _a_title(title: str, extra_titles: list[str]) -> bool:
+    """A job title: it holds a seniority word (Founder, CEO, Head...), or one of the profile's
+    own decision_maker_titles (e.g. Partner, Principal), as a whole word."""
+    t = title.lower()
+    return bool(match.seniority_of(title)) or any(
+        re.search(rf"(?<![a-z]){re.escape(x.strip().lower())}(?![a-z])", t) for x in extra_titles if x.strip())
+
+
+def people(page_html: str, page_url: str, company: str = "", extra_titles: list[str] | None = None) -> list[Person]:
     """Names with a job title next to them: from structured data (schema.org Person), or a
-    line with a name followed by a line (or ', ' / ' - ') with a title.
+    line with a name followed by a line (or ', ' / ' - ') with a title. extra_titles are the
+    profile's decision_maker_titles, so a "Partner" on a team page is picked up too.
     Titles that name another company are left out (testimonials)."""
     found = []
     for block in re.findall(r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>', page_html or "", re.S):
@@ -90,13 +101,34 @@ def people(page_html: str, page_url: str, company: str = "") -> list[Person]:
         # "Nadia Okafor Co-founder & CEO" splits at the hyphen: the "Co" belongs to the title.
         if name.endswith(" Co") and m.group(2) and m.group(2).lower().startswith("founder"):
             name, title = name[:-3], "Co-" + m.group(2)
-        # The title must hold a seniority word (as a whole word: "Leaders" is not "lead").
-        if 3 <= len(title) <= 80 and match.seniority_of(title):
+        # The title must hold a seniority word (as a whole word: "Leaders" is not "lead"), or one
+        # of the profile's own titles. Whether they count is decided later (is_decision_maker).
+        if 3 <= len(title) <= 80 and _a_title(title, extra_titles or []):
             found.append(Person(name, title, page_url))
     unique = {}
     for p in (p for p in found if _own_title(p.title, company)):
         unique.setdefault(p.name.lower(), p)
     return list(unique.values())
+
+
+def location(page_html: str) -> str:
+    """Where the company is, from its own page, or ''. Checked in this order:
+      1. structured data: a schema.org PostalAddress (locality, region, country)
+      2. a US street address: "Boston, MA 02110"
+      3. "based in ...", "headquartered in ...", "offices in ..." (up to the end of the phrase)"""
+    for block in re.findall(r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>', page_html or "", re.S):
+        m = re.search(r'"address"\s*:\s*\{(.*?)\}', block, re.S)
+        if m:
+            parts = [re.search(rf'"{k}"\s*:\s*"([^"]+)"', m.group(1)) for k in ("addressLocality", "addressRegion", "addressCountry")]
+            found = ", ".join(x.group(1) for x in parts if x)
+            if found:
+                return found
+    text = re.sub(r"\s+", " ", text_of(page_html))
+    m = re.search(r"\b([A-Z][a-z]+(?: [A-Z][a-z]+)*), ([A-Z]{2}) \d{5}\b", text)
+    if m and m.group(2) in clean.US_STATES:
+        return f"{m.group(1)}, {m.group(2)}"
+    m = re.search(r"\b(?:[Bb]ased|[Hh]eadquartered|[Ll]ocated|[Oo]ffices?) in (?:the )?([A-Z][\w .,'-]{1,40}?)(?:[.;:!?()]| and | with |$)", text)
+    return m.group(1).strip() if m else ""
 
 
 def blog_signals(page_html: str, page_url: str) -> list[Signal]:
@@ -134,12 +166,13 @@ def subpages(home_html: str, home_url: str) -> dict[str, str]:
     return pages
 
 
-def read(http, website: str, company: str = "", max_pages: int = 5) -> dict:
-    """Read a company's site. Returns what was found (empty values when nothing was)."""
+def read(http, website: str, company: str = "", max_pages: int = 5, extra_titles: list[str] | None = None) -> dict:
+    """Read a company's site. Returns what was found (empty values when nothing was).
+    extra_titles: the profile's decision_maker_titles (so a "Partner" on a team page counts)."""
     from . import ats
     home = website if website.startswith("http") else f"https://{website}"
     found = {"description": "", "founded_year": None, "headcount": "", "tech_stack": [], "people": [],
-             "signals": [], "boards": [], "pages": []}
+             "signals": [], "boards": [], "pages": [], "location": ""}
     try:
         r = web.get(http, home)
     except Exception:
@@ -165,8 +198,50 @@ def read(http, website: str, company: str = "", max_pages: int = 5) -> dict:
         found["headcount"] = found["headcount"] or team_size(text)
         found["tech_stack"] += [t for t in tech_stack(page_html) if t not in found["tech_stack"]]
         found["boards"] += [b for b in ats.boards_in(page_html) if b not in found["boards"]]
+        found["location"] = found["location"] or location(page_html)
         if kind in ("about", "team"):   # not the home page: names there are mostly client quotes
-            found["people"] += people(page_html, pages[kind], company)
+            found["people"] += people(page_html, pages[kind], company, extra_titles)
         if kind in ("home", "blog"):
             found["signals"] += blog_signals(page_html, pages[kind])
     return found
+
+
+# ---- Finding a company's website from its name (free, no search) -----------------------------
+
+PARKED = re.compile(r"domain (?:is )?for sale|buy this domain|parked (?:free|domain)|this domain may be for sale", re.I)
+NAME_SUFFIXES = {"inc", "llc", "ltd", "limited", "co", "corp", "the", "gmbh", "bv"}
+
+
+def _letters(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (text or "").lower())
+
+
+def website_guesses(name: str) -> list[str]:
+    """'Brightkeel' -> ['https://brightkeel.com', 'https://brightkeel.io', 'https://brightkeel.co', ...];
+    'GTM AI (Lumenfold)' also tries 'lumenfold.com'. At most 6 addresses."""
+    bracket = re.findall(r"\(([^)]+)\)", name)
+    words = [w for w in re.findall(r"[a-z0-9]+", re.sub(r"\([^)]*\)", " ", name.lower())) if w not in NAME_SUFFIXES]
+    bases = [b for b in dict.fromkeys(["".join(words), "-".join(words)] + [_letters(b) for b in bracket]) if len(b) >= 3]
+    guesses = [f"https://{b}.{tld}" for b in bases for tld in ("com", "io", "co")]
+    return guesses[:6]
+
+
+def find_website(http, name: str, max_tries: int = 4) -> str:
+    """The company's own website, guessed from its name and CHECKED: the page must answer, not be
+    a parked domain, and its title (or site name) must contain the company's name. '' if none.
+    Never a directory or social site, and never linkedin.com (web.get refuses it)."""
+    wanted = {_letters(re.sub(r"\([^)]*\)", " ", name))} | {_letters(b) for b in re.findall(r"\(([^)]+)\)", name)}
+    wanted = {w for w in wanted if len(w) >= 3}
+    for url in website_guesses(name)[:max_tries]:
+        try:
+            r = web.get(http, url, allow_redirects=True)
+        except Exception:
+            continue
+        if not r.ok or PARKED.search(r.text[:20000] or ""):
+            continue
+        m = re.search(r"<title[^>]*>(.*?)</title>", r.text, re.S | re.I)
+        site_name = re.search(r'<meta[^>]+property=["\']og:site_name["\'][^>]+content=["\']([^"\']+)', r.text, re.I)
+        said = _letters(" ".join(x.group(1) for x in (m, site_name) if x))
+        if any(w in said for w in wanted):
+            return r.url.rstrip("/")
+    return ""

@@ -70,7 +70,7 @@ def test_a_finder_not_in_the_profile_never_runs(tmp_path, monkeypatch):
     agency["sources"] = {k: k == "clay_partners" for k in agency["sources"]}   # only the Clay directory
     ran = []
     from gtm.sources import clay, sec, yc
-    monkeypatch.setattr(clay, "fetch", lambda http: ran.append("clay") or [])
+    monkeypatch.setattr(clay, "fetch", lambda http, today=None: ran.append("clay") or [])
     monkeypatch.setattr(yc, "fetch", lambda http: ran.append("yc") or [])
     monkeypatch.setattr(sec, "fetch", lambda http, n: ran.append("sec") or [])
     conn = db.connect(tmp_path / "t.db")
@@ -365,7 +365,7 @@ def test_a_real_engine_run_with_a_lead_that_fails_the_filters(tmp_path, monkeypa
     fails = Lead(name="Saltmarsh", source="clay_partners", source_url="https://clay.example/saltmarsh",
                  website="https://saltmarsh.example", headcount="9", what_they_do="An outbound agency",
                  people=[Person("Omar Haddad", "Founder", "https://clay.example/saltmarsh")])   # no country
-    monkeypatch.setattr(clay, "fetch", lambda http: [fits, fails])
+    monkeypatch.setattr(clay, "fetch", lambda http, today=None: [fits, fails])
     monkeypatch.setattr(clay, "partner_location", lambda http, url: "")   # the country is still unknown
     conn = db.connect(tmp_path / "t.db")
 

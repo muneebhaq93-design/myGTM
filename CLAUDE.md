@@ -94,6 +94,20 @@ enriched fact keeps its source URL and a code-set confidence label.
   (`profiles.from_template`), never listed as a workspace. `gtm/split.py` splits a profile by
   company type (`split-profile`, preview then `--yes`, backup first); unclear companies go to
   `profiles.CHECK_THESE` (People page "Check these" list, `split.move_company`).
+- **Countries** (`clean.mentions_region`): a country name/alias, the region's own name ("Nordics"),
+  or `clean.place_country` (US state / Canadian province after a comma, big cities). Locations from
+  a company's own site via `site.location`. `engine.recheck_rejected` (`recheck-rejected`) re-checks
+  country rejections with Tavily off (`run(recheck=keys)`).
+- **Decision-maker titles per profile:** `decision_maker_titles` (e.g. Partner) count on top of
+  seniority unless the title holds a `profiles.JUNIOR_WORDS` word; rank after CEO; passed to
+  `site.read(extra_titles=...)` so team pages pick them up.
+- **Status signals that renew:** a library signal with `renews: true` (e.g. `clay_partner`, dated the
+  day the directory listed them) moves its date forward each time it is seen (`engine.save_signal`).
+- **Leads without a website** (HubSpot, pasted) get one from `site.find_website` (name as a web
+  address, checked against the page title, parked domains skipped), saved as a low-confidence fact.
+- **Pasted directory pages** (`gtm/sources/pasted.py`, Today's "Paste a directory page"): parsed from
+  the pasted text only, never fetched; saved in `pasted_leads` per profile, fed to the engine as
+  source "pasted" (not a finder toggle) and removed once saved or on the didn't-fit list.
 - **Connection counter:** `people.request_sent_at` (UTC) is set when Request sent goes on and
   cleared when it goes off; rolling 24 hours, exactly 24 hours old = out; limit and amber point
   in `config.yaml` (`connections:`); at the limit the switch asks to confirm

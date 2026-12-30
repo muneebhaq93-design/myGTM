@@ -160,6 +160,12 @@ CREATE TABLE IF NOT EXISTS looked_at (  -- companies the engine checked for a pr
 );
 """
 SCHEMA += LOOKED_AT_TABLE + """
+CREATE TABLE IF NOT EXISTS pasted_leads (  -- companies from a directory page YOU pasted (Today), waiting
+    profile_id TEXT NOT NULL,              -- for the engine (gtm/sources/pasted.py); the page is never fetched
+    key TEXT NOT NULL,                     -- the website's domain
+    name TEXT NOT NULL, website TEXT, about TEXT, pasted_on TEXT,
+    PRIMARY KEY (profile_id, key)
+);
 CREATE TABLE IF NOT EXISTS usage (     -- how many searches a free source used each month
     month TEXT NOT NULL,               -- '2026-12'
     source TEXT NOT NULL,              -- e.g. 'tavily'

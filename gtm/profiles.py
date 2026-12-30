@@ -14,6 +14,8 @@ engine and the score use comes from the ACTIVE profile:
                      tech stack (e.g. "agencies of 5-30 people" and "US SaaS under 50 people"
                      are two company types in one profile)
   seniority+functions who counts as a decision maker (Founder, CEO... and Head/VP of a function)
+  decision_maker_titles  extra job titles that ALSO count as a decision maker for this profile,
+                     e.g. "Partner" or "Principal" at agencies (see match.is_decision_maker)
   hiring_keywords    which job ads count as a hiring signal
   exclusions         words that rule a company out
   signals            which signals count, how fresh they must be (days) and their points
@@ -81,6 +83,10 @@ SENIORITY = {
     "director": ("Director", ["director"]),
     "manager": ("Manager / Lead", ["manager", "lead"]),
 }
+# A title from decision_maker_titles does not count when it also holds one of these words, so
+# "Partner" counts but "Partner Manager" or "Channel Partner Lead" does not.
+JUNIOR_WORDS = ["manager", "lead", "associate", "assistant", "coordinator", "specialist", "intern",
+                "analyst", "representative", "executive", "consultant", "engineer", "designer", "junior"]
 # These levels decide on their own; VP, Head, Director and Manager must ALSO be in one
 # of the profile's functions (e.g. "Head of Sales" only if Sales is a function you chose).
 TOP_LEVELS = ["owner", "founder", "ceo", "c_level"]
@@ -166,6 +172,7 @@ def new_profile(goal: str, name: str, description: str = "") -> dict:
         "hiring_keywords": list(preset["hiring_keywords"]),
         "exclusions": [],
         "max_people_per_company": 2,   # decision makers kept per company, best title first
+        "decision_maker_titles": [],   # extra titles that count, e.g. "Partner" (whole words, any case)
         "people_per_run": PEOPLE_PER_RUN,   # new people one press of "Find new people" adds
         "signals": copy.deepcopy(preset["signals"]),
         "web_phrases": [],        # for the "web mention" signal, e.g. "now accepting new patients"
@@ -269,6 +276,9 @@ def problems(profile: dict) -> list[str]:
     per_run = profile.get("people_per_run", PEOPLE_PER_RUN)
     if not (isinstance(per_run, int) and not isinstance(per_run, bool) and 1 <= per_run <= 50):
         out.append("people_per_run must be a whole number from 1 to 50.")
+    extra = profile.get("decision_maker_titles") or []
+    if not isinstance(extra, list) or any(not str(x).strip() or len(str(x)) > 40 for x in extra):
+        out.append("decision_maker_titles must be a list of short job titles, e.g. Partner.")
     bad = [x for x in profile.get("functions") or [] if x not in FUNCTIONS]
     if bad:
         out.append(f"Unknown function {', '.join(bad)}. Known: {', '.join(FUNCTIONS)}.")
