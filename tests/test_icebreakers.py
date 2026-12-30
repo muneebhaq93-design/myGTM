@@ -44,7 +44,7 @@ class FakeWeb:
 def person(tmp_path, monkeypatch):
     conn = db.connect(tmp_path / "t.db")
     monkeypatch.setattr(env, "key", lambda name: "tvly-test" if name == "TAVILY_API_KEY" else "")
-    cid = db.upsert_company(conn, "Acme Growth", website="https://acme.example", company_type="agency", country="UK")
+    cid = db.upsert_company(conn, "Acme Growth", profile_id="example", website="https://acme.example", company_type="agency", country="UK")
     db.add_signal(conn, cid, "new_service", "Launched a Clay service", "", "https://acme.example/blog/x", "2026-12-01", "x")
     pid, _ = db.add_person(conn, cid, "Jane Doe", role="Founder & CEO", person_type="agency")
     db.add_fact(conn, cid, "role", "Founder & CEO", "https://acme.example/team", person_id=pid)

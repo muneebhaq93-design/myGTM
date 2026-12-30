@@ -1,4 +1,7 @@
-"""Command line entry point:  python -m gtm <command>   (see: python -m gtm --help)"""
+"""Command line entry point:  python -m gtm <command>   (see: python -m gtm --help)
+
+Every command works in the ACTIVE profile's workspace (profiles/active.txt): it only lists,
+adds and changes that profile's companies and people. Switch with: python -m gtm use-profile."""
 import argparse
 import csv
 import sys
@@ -26,7 +29,7 @@ def cmd_fetch_jobs(args, conn, cfg):
             for j in jobs:
                 if not ats.matches_role(j.title, profiles.active()["hiring_keywords"]):
                     continue
-                cid = db.upsert_company(conn, slug.replace("-", " ").title())
+                cid = db.upsert_company(conn, slug.replace("-", " ").title(), profile_id=profiles.active_id())
                 if db.add_signal(conn, cid, "hiring", f"Hiring {j.title}", j.location, j.url, j.posted, source):
                     found += 1
                     print(f"  + {slug}: {j.title}")
@@ -49,7 +52,8 @@ def cmd_fetch_funding(args, conn, cfg):
             if not args.all_regions and regions and not funding.in_target_region(it, regions):
                 continue
             title = f"{it.amount} {it.round}".strip()
-            cid = db.upsert_company(conn, it.company, funding_status="funded", last_funding=title)
+            cid = db.upsert_company(conn, it.company, profile_id=profiles.active_id(), funding_status="funded",
+                                    last_funding=title)
             db.add_fact(conn, cid, "last_funding", title, it.url)
             if db.add_signal(conn, cid, "funding", title, it.headline, it.url, it.published, it.source):
                 found += 1
@@ -60,7 +64,7 @@ def cmd_fetch_funding(args, conn, cfg):
 def cmd_check_dates(args, conn, cfg):
     """Check that every signal's date matches the date on its source page."""
     sigs = conn.execute("SELECT s.*, c.name AS company FROM signals s JOIN companies c ON c.id = s.company_id "
-                        "ORDER BY c.name").fetchall()
+                        "WHERE s.profile_id = ? ORDER BY c.name", (profiles.active_id(),)).fetchall()
     for s in sigs:
         found, error = pages.source_date(s["url"]) if s["url"] else (None, "no source link")
         conf, note = check_signal_date(s["title"], found, error)
@@ -78,7 +82,7 @@ def cmd_import_csv(args, conn, cfg):
             name = (row.get("Company") or "").strip()
             if not name:
                 continue
-            cid = importer.save_company(conn, {
+            cid = importer.save_company(conn, profile_id=profiles.active_id(), rec={
                 "name": name, "website": row.get("Website"), "hq": row.get("HQ"),
                 "team_size": row.get("Team size"), "what_they_do": row.get("What they do"),
                 "signal": row.get("Signal"), "source": row.get("Source"),
@@ -99,8 +103,8 @@ def cmd_export_csv(args, conn, cfg):
     rows = conn.execute(
         "SELECT p.name, p.person_type, p.role, c.name AS company, c.country, p.why_now, p.status, "
         "p.request_sent, p.request_sent_on, p.next_follow_up, p.date_added, p.linkedin_url, p.notes "
-        "FROM people p JOIN companies c ON c.id = p.company_id ORDER BY p.date_added DESC, p.id DESC"
-    ).fetchall()
+        "FROM people p JOIN companies c ON c.id = p.company_id WHERE p.profile_id = ? "
+        "ORDER BY p.date_added DESC, p.id DESC", (profiles.active_id(),)).fetchall()
     with open(out, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(rows[0].keys() if rows else ["name"])
@@ -111,7 +115,8 @@ def cmd_export_csv(args, conn, cfg):
 # ---- Adding and listing by hand ---------------------------------------------------
 
 def _company(conn, name):
-    row = conn.execute("SELECT id FROM companies WHERE name = ?", (name,)).fetchone()
+    row = conn.execute("SELECT id FROM companies WHERE profile_id = ? AND name = ?",
+                       (profiles.active_id(), name)).fetchone()
     if not row:
         sys.exit(f"No company named {name!r}. Add it first with: python -m gtm add-company")
     return row["id"]
@@ -119,7 +124,8 @@ def _company(conn, name):
 
 def cmd_add_company(args, conn, cfg):
     headcount, guessed = normalize_headcount(args.headcount)
-    cid = db.upsert_company(conn, args.name, website=args.website, company_type=args.type,
+    cid = db.upsert_company(conn, args.name, profile_id=profiles.active_id(), website=args.website,
+                            company_type=args.type,
                             country=args.country, headcount=headcount, what_they_do=args.what)
     if args.headcount and headcount != args.headcount:
         print(f"Headcount saved as {headcount!r}" + (" (a guess)" if guessed else ""))
@@ -147,7 +153,8 @@ def find_person(conn, who: str):
         return conn.execute("SELECT p.*, c.name AS company FROM people p JOIN companies c ON c.id = p.company_id "
                             "WHERE p.id = ?", (int(who),)).fetchone()
     rows = conn.execute("SELECT p.*, c.name AS company FROM people p JOIN companies c ON c.id = p.company_id "
-                        "WHERE p.name LIKE ? ORDER BY p.name = ? DESC, p.id", (f"%{who}%", who)).fetchall()
+                        "WHERE p.profile_id = ? AND p.name LIKE ? ORDER BY p.name = ? DESC, p.id",
+                        (profiles.active_id(), f"%{who}%", who)).fetchall()
     exact = [r for r in rows if r["name"].lower() == who.lower()]
     if len(exact) == 1 or len(rows) == 1:
         return (exact or rows)[0]
@@ -190,7 +197,8 @@ def cmd_list(args, conn, cfg):
     """Companies, with how many people we have at each."""
     for r in conn.execute(
             "SELECT c.name, c.company_type, c.country, c.headcount, c.funding_status, "
-            "(SELECT COUNT(*) FROM people p WHERE p.company_id = c.id) AS n FROM companies c ORDER BY c.name"):
+            "(SELECT COUNT(*) FROM people p WHERE p.company_id = c.id) AS n FROM companies c "
+            "WHERE c.profile_id = ? ORDER BY c.name", (profiles.active_id(),)):
         print(f"{r['name']:<28} {r['company_type'] or '-':<7} {r['country'] or '-':<20} "
               f"size {r['headcount'] or '?':<15} {r['funding_status']:<12} people: {r['n']}")
 
@@ -199,7 +207,8 @@ def cmd_people(args, conn, cfg):
     """People, newest first."""
     for r in conn.execute(
             "SELECT p.id, p.name, p.person_type, c.name AS company, p.status, p.skip_reason, p.why_now "
-            "FROM people p JOIN companies c ON c.id = p.company_id ORDER BY p.date_added DESC, p.id DESC"):
+            "FROM people p JOIN companies c ON c.id = p.company_id WHERE p.profile_id = ? "
+            "ORDER BY p.date_added DESC, p.id DESC", (profiles.active_id(),)):
         print(f"{r['id']:>4}  {r['name']:<24} {r['person_type'] or '-':<13} {r['company']:<28} "
               f"{r['status']:<12} {r['skip_reason'] or '':<12} {r['why_now'] or ''}")
 
@@ -233,17 +242,20 @@ def spend_warning(credits: int, free_command: str) -> str:
 
 
 def cmd_add_daily(args, conn, cfg):
-    """Find new people: up to 20 join Today, already-found ones first."""
+    """Find new people: up to the profile's people_per_run join Today, already-found ones first."""
     if not profiles.active_file():
         sys.exit("No ICP profile yet. Make one on the Define ICP page (streamlit run app.py).")
-    waiting = len(engine.waiting_people(conn))
-    if waiting >= args.limit or args.no_search:
+    profile = profiles.active()
+    limit = args.limit or profile["people_per_run"]
+    print(f"Profile: {profile['name']}")
+    waiting = len(engine.waiting_people(conn, profile["id"]))
+    if waiting >= limit or args.no_search:
         print("This spends no Tavily credits (enough people are already found)." if not args.no_search
               else "This spends no Tavily credits (--no-search: only people already found).")
     else:
         print(f"Only {waiting} people are waiting, so the engine will search for more. "
-              + spend_warning(engine.may_spend(cfg=cfg), "add-daily --no-search"))
-    result = engine.find_new_people(conn, limit=args.limit, search=not args.no_search, cfg=cfg)
+              + spend_warning(engine.may_spend(profile, cfg=cfg), "add-daily --no-search"))
+    result = engine.find_new_people(conn, profile, limit=limit, search=not args.no_search, cfg=cfg)
     print(f"{len(result.people)} new people on Today ({result.from_waiting} were already found, "
           f"{len(result.people) - result.from_waiting} from a new search)")
     for p in result.people:
@@ -283,7 +295,7 @@ def cmd_tidy_people(args, conn, cfg):
 
 def cmd_remove_funds(args, conn, cfg):
     """Remove SEC Form D companies that are funds, banks or property companies, with their people."""
-    found = engine.non_operating_companies(conn)
+    found = engine.non_operating_companies(conn, profiles.active_id())
     if not found:
         print("No funds, banks or property companies found. Nothing removed.")
         return
@@ -323,9 +335,43 @@ def cmd_recheck_hiring(args, conn, cfg):
 
 def cmd_profiles(args, conn, cfg):
     current = profiles.active_file()
-    for p in profiles.list_profiles():
+    for p in profiles.list_profiles(include_archived=True, include_template=True):
         mark = "*" if p["file"] == current else " "
-        print(f" {mark} {p['file']:<45} {p['name']}  ({profiles.PRESETS[p['goal']]['label']})")
+        n = conn.execute("SELECT COUNT(*) FROM people WHERE profile_id = ?", (p["id"],)).fetchone()[0]
+        print(f" {mark} {p['file']:<45} {p['name']}  ({profiles.PRESETS[p['goal']]['label']}), {n} people"
+              + ("  [archived]" if p.get("archived") else "")
+              + ("  [template for + New profile]" if p["file"] == profiles.TEMPLATE_FILE else ""))
+
+
+def cmd_split_profile(args, conn, cfg):
+    """Split one profile's companies and people into new profiles by company type.
+    Shows the plan; nothing changes without --yes (a backup is saved first)."""
+    from . import split
+    old = profiles.load(args.file)
+    into = {}
+    for pair in args.into:
+        key, _, file = pair.partition("=")
+        into[key] = profiles.load(file)
+    steps = split.plan(conn, old["id"], into)
+    for to in [profiles.id_of(t) for t in into.values()] + [profiles.CHECK_THESE]:
+        group = [s for s in steps if s["to"] == to]
+        name = next((s["to_name"] for s in group), to)
+        print(f"\n{name}: {len(group)} companies, {sum(s['people'] for s in group)} people")
+        for s in group:
+            print(f"  {s['name']:<32} {s['people']} people" + (f"  ({s['reason']})" if s["reason"] else ""))
+    if not args.yes:
+        print("\nNothing has changed. To do it: add --yes (a backup is saved first)")
+        return
+    import shutil
+    from .db import DB_PATH
+    backup = DB_PATH.with_name("pipeline-backup-before-split.db")
+    shutil.copy(DB_PATH, backup)
+    split.run(conn, old["id"], into)
+    print(f"\nDone. A backup is in {backup}")
+    for to, label in [(profiles.id_of(t), t["name"]) for t in into.values()] + [(profiles.CHECK_THESE, "Check these")]:
+        c = conn.execute("SELECT COUNT(*) FROM companies WHERE profile_id = ?", (to,)).fetchone()[0]
+        p = conn.execute("SELECT COUNT(*) FROM people WHERE profile_id = ?", (to,)).fetchone()[0]
+        print(f"  {label}: {c} companies, {p} people")
 
 
 def cmd_use_profile(args, conn, cfg):
@@ -408,8 +454,8 @@ def main(argv=None):
     ds.add_argument("--no-search", action="store_true",
                     help="Spend no Tavily credits (no Tavily people, news, job ads, phrases or HubSpot pages)")
     sub.add_parser("rescore", help="Score every company again with the active profile")
-    ad = sub.add_parser("add-daily", help='Find new people: up to 20 join Today (the "Find new people" button)')
-    ad.add_argument("--limit", type=int, default=20)
+    ad = sub.add_parser("add-daily", help='Find new people for the active profile (the "Find new people" button)')
+    ad.add_argument("--limit", type=int, default=None, help="Default: the profile's people_per_run (10)")
     ad.add_argument("--no-search", action="store_true", help="Only use people already found (no searching)")
     sub.add_parser("check-keys", help="Test each free key in .env with one cheap call")
     ib = sub.add_parser("icebreaker", help="Ice breakers for one person (by id or name)")
@@ -425,6 +471,11 @@ def main(argv=None):
     u = sub.add_parser("use-profile", help="Choose the active ICP profile"); u.add_argument("file")
     sp = sub.add_parser("show-profile", help="Show a profile and check it for problems")
     sp.add_argument("file", nargs="?", help="Default: the active profile")
+    sl = sub.add_parser("split-profile", help="Split a profile's companies and people into new profiles by type")
+    sl.add_argument("file", help="The profile to split, e.g. old.yaml")
+    sl.add_argument("--into", action="append", required=True, metavar="TYPE=FILE",
+                    help="Companies of this type go to this profile, e.g. agency=agencies.yaml (repeat)")
+    sl.add_argument("--yes", action="store_true", help="Really do it (a backup is made first)")
     n = sub.add_parser("new-profile", help="Start a new ICP profile from a goal preset")
     n.add_argument("name"); n.add_argument("--goal", choices=list(profiles.PRESETS), default="custom")
     dm = sub.add_parser("demo", help="Try My GTM on made-up data (never touches your real database)")
@@ -441,5 +492,5 @@ def main(argv=None):
         "discover": cmd_discover, "remove-funds": cmd_remove_funds, "tidy-people": cmd_tidy_people, "icebreaker": cmd_icebreaker, "rescore": cmd_rescore, "add-daily": cmd_add_daily,
         "check-keys": cmd_check_keys, "recheck-hiring": cmd_recheck_hiring,
         "profiles": cmd_profiles, "use-profile": cmd_use_profile, "show-profile": cmd_show_profile,
-        "new-profile": cmd_new_profile,
+        "new-profile": cmd_new_profile, "split-profile": cmd_split_profile,
     }[args.cmd](args, conn, cfg)

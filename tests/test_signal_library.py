@@ -160,7 +160,7 @@ def owner_profile(**signals_on):
 
 def test_a_signal_that_is_off_is_never_fetched(tmp_path, monkeypatch):
     conn = db.connect(tmp_path / "t.db")
-    cid = db.upsert_company(conn, "Acme", website="https://acme.example", company_type="agency", country="UK")
+    cid = db.upsert_company(conn, "Acme", profile_id="example", website="https://acme.example", company_type="agency", country="UK")
     conn.execute("UPDATE companies SET score = 30, tech_stack = 'HubSpot', date_found = '2026-10-01' WHERE id = ?", (cid,))
     p = owner_profile(hiring=False)
     p["sources"].update(greenhouse=True, company_pages=True)

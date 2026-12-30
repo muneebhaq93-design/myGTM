@@ -18,11 +18,18 @@ from gtm.ui import apply_theme, card, icebreaker_button, page_header, stat_card,
 apply_theme()
 conn = db.connect()
 today = date.today().isoformat()
+profile = profiles.active()   # this page shows only this profile's workspace
+pid_profile = profile["id"]
 
-page_header("Today", f"{date.today():%A %d %B}. Send requests by hand on LinkedIn, then tick them off here.")
+page_header("Today", f"{profile['name']} · {date.today():%A %d %B}. Send requests by hand on LinkedIn, "
+            "then tick them off here.")
+
+# ---- The shared 24-hour connection counter (every profile: one LinkedIn account) ----------
+panels.connection_counter()
+panels.confirm_sent_if_asked()
 
 # ---- Stat cards -------------------------------------------------------------------
-stats = queries.today_stats(conn, today)
+stats = queries.today_stats(conn, pid_profile, today)
 cols = st.columns(5)
 with cols[0]:
     stat_card("Added today", stats["added_today"], "blue", "On today's list")
@@ -42,9 +49,8 @@ with cols[4]:
 # thread than the page, and SQLite connections must stay on the thread that made them.
 
 def on_request_sent(pid: int) -> None:
-    sent = st.session_state[f"sent_{pid}"]
-    db.set_request_sent(db.connect(), pid, sent)
-    st.toast("Request marked as sent today" if sent else "Undone: request not sent")
+    # Saves the exact time (for the 24-hour counter); at the limit it asks you first.
+    panels.request_sent_changed(pid, f"sent_{pid}")
 
 
 def on_status(pid: int, name: str) -> None:
@@ -153,10 +159,11 @@ def section(title: str, people: list[dict], empty: str) -> None:
 
 
 # ---- "Find new people" ---------------------------------------------------------------------
-# Each press adds up to 20 NEW people, best score first. People found earlier come first
+# Each press adds up to people_per_run NEW people (set in the profile), best score first. People found earlier come first
 # (no searches spent); only if there are not enough does the engine search (1-3 minutes).
 # Press it as often as you like. A place freed by "Not a fit" is never refilled.
-waiting = len(engine.waiting_people(conn))
+waiting = len(engine.waiting_people(conn, pid_profile))
+per_run = profile["people_per_run"]   # how many one press adds (set in the profile)
 # The real count from your Tavily account (a free call, no search used). Asked again after
 # 5 minutes or after a press, not on every click.
 cached = st.session_state.get("tavily_status")
@@ -168,24 +175,29 @@ source_note = "" if cached["from_account"] else " (My GTM's own count: your Tavi
 go, info, free = st.columns([1.3, 3.4, 1.3], vertical_alignment="center")
 no_credits = free.toggle("No Tavily credits", key="find_free",
                          help="Search only the free sources (no Tavily people, news, job ads or phrases).")
-spend = 0 if waiting >= 20 or no_credits else engine.may_spend()
+# The one line under the button: this profile's numbers, and the Tavily account's credits.
+info.markdown(text(f"Added today: {stats['added_today']} · Queued: {waiting} · "
+                   f"Tavily credits left: {left}", "sub"),
+              unsafe_allow_html=True)
+spend = 0 if waiting >= per_run or no_credits else engine.may_spend(profile)
 pressed = go.button("Find new people", type="primary", icon=":material/person_search:", width="stretch",
                     disabled=not profiles.active_file())
 # Said BEFORE pressing: whether this press can spend Tavily credits.
-cost = ("Free: enough people are already found." if waiting >= 20 else
-        f"Only {waiting} found and waiting, so it will search. "
+cost = ("Free: enough people are queued." if waiting >= per_run else
+        f"Only {waiting} queued, so it will search after using them. "
         + (f"**This may spend up to {spend} Tavily credits.**" if spend else "No Tavily credits will be spent."))
 if DEMO:
     cost = f"Demo mode: adds the {waiting} made-up people waiting; nothing is searched."
-info.caption(f"Adds up to 20 new people, best first. {cost} "
-             f"Tavily this month: {engine.tavily_used_text(cached)} of {cached['limit']} used, "
-             f"{left} left for My GTM{source_note}.")
+st.caption(f"Each press adds up to {per_run} new people to {profile['name']}, best first: people already "
+           f"queued first (free), and only when the queue is empty a new search. {cost} "
+           f"Tavily this month: {engine.tavily_used_text(cached)} of {cached['limit']} used, "
+           f"{left} left for My GTM{source_note}.")
 if pressed:
     with st.status("Finding new people…", expanded=True) as status:
-        if waiting < 20 and not DEMO:
+        if waiting < per_run and not DEMO:
             st.write(f"{waiting} found earlier. Searching for more; this can take a few minutes.")
         # Demo mode never searches: it only adds the made-up people who are waiting.
-        result = engine.find_new_people(conn, tavily_on=not no_credits, search=not DEMO)
+        result = engine.find_new_people(conn, profile, tavily_on=not no_credits, search=not DEMO)
         status.update(label=f"{len(result.people)} new people added to Today", state="complete")
     st.session_state.pop("tavily_status", None)   # read the real count again after the press
     st.session_state["last_find"] = {
@@ -211,12 +223,12 @@ if last:
     btn.button("Undo", on_click=undo_not_fit, width="stretch")
 
 # ---- The three lists (each person shows only once) ------------------------------------
-low_by_company = queries.low_signals_by_company(conn)
-new_today = queries.todays_people(conn, today)
+low_by_company = queries.low_signals_by_company(conn, pid_profile)
+new_today = queries.todays_people(conn, pid_profile, today)
 shown = {p["id"] for p in new_today}
-due = [p for p in queries.follow_ups_due(conn, today) if p["id"] not in shown]
+due = [p for p in queries.follow_ups_due(conn, pid_profile, today) if p["id"] not in shown]
 shown |= {p["id"] for p in due}
-earlier = [p for p in queries.earlier_not_sent(conn, today) if p["id"] not in shown]
+earlier = [p for p in queries.earlier_not_sent(conn, pid_profile, today) if p["id"] not in shown]
 
 section("New today", new_today,
         "Nobody new yet today. Press **Find new people** above.")

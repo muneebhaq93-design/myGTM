@@ -1,6 +1,8 @@
 """The engine's rules, in plain code (no AI), all driven by the active ICP profile.
 
   company_type_for(profile, company)     which of the profile's company types it is (or None)
+  business_type_of(company, source)      what kind of business it clearly is (startup, agency...)
+  wrong_group(profile, company, source)  why it belongs to another group (None = it may fit)
   fit_problems(type, company, signals)   why a company does NOT fit that type ([] = it fits)
   seniority_of(title)                    'Head of Sales' -> 'head'
   is_decision_maker(profile, title)      only these people are ever added
@@ -15,7 +17,7 @@ A "signal" is a dict with kind, title, url, signal_date and confidence.
 import re
 from datetime import date
 
-from . import clean, profiles
+from . import clean, library, profiles
 
 # ---- Score weights -------------------------------------------------------------------
 FIT_POINTS = 25          # passes every filter of a company type
@@ -50,6 +52,55 @@ def company_type_for(profile: dict, company: dict) -> dict | None:
     if t:
         return t
     return profiles.company_type(profile, profiles.best_type(profile, company_text(company)))
+
+
+# ---- Wrong group: e.g. a SaaS company found for an agency profile ----------------------
+
+def _word_hits(words: list[str], text: str) -> list[str]:
+    return [w for w in words if re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", text)]
+
+
+def plural(business_type: str) -> str:
+    """'startup' -> 'startups / SaaS companies', for plain sentences."""
+    return {"startup": "startups / SaaS companies", "agency": "agencies and service businesses",
+            "local": "local businesses", "ecommerce": "online shops"}.get(business_type, "other businesses")
+
+
+def business_type_of(company: dict, source: str = "") -> tuple[str | None, str]:
+    """What kind of business a company CLEARLY is, and how we know, in plain words.
+    1. A source that only lists one kind settles it (the YC list only has startups).
+    2. Otherwise the words it uses about itself (library.BUSINESS_WORDS) must point one way:
+       the top kind needs at least twice the hits of any other ("a SaaS platform for agencies"
+       is a startup; "an agency that builds SaaS" is not clear).
+    (None, "") = not clear, so the normal filters decide."""
+    fits = (library.SOURCES.get(source) or {}).get("fits") or []
+    if len(fits) == 1:
+        return fits[0], f"found in {library.SOURCES[source]['name']}, which only lists {plural(fits[0])}"
+    text = " ".join(str(company.get(k) or "") for k in ("name", "what_they_do", "industry")).lower()
+    hits = sorted(((len(found), kind, found) for kind, words in library.BUSINESS_WORDS.items()
+                   if (found := _word_hits(words, text))), reverse=True)
+    if not hits:
+        return None, ""
+    top, kind, found = hits[0]
+    second = hits[1][0] if len(hits) > 1 else 0
+    if top >= 2 * second:
+        return kind, "it describes itself with " + ", ".join(f"'{w}'" for w in found[:3])
+    return None, ""
+
+
+def wrong_group(profile: dict, company: dict, source: str = "") -> str | None:
+    """Why this company clearly belongs to ANOTHER group than this profile, or None.
+    The profile's groups are the business types of its company types; a profile with an
+    "other" type takes any kind, so nothing is ever wrong there."""
+    wanted = {t.get("business_type") or "other" for t in profile["company_types"]}
+    if not wanted or "other" in wanted:
+        return None
+    kind, why = business_type_of(company, source)
+    if kind is None or kind in wanted:
+        return None
+    label = lambda k: library.BUSINESS_TYPES.get(k, k)
+    return (f"looks like {label(kind)} ({why}); this profile is for "
+            + " and ".join(label(k) for k in sorted(wanted)))
 
 
 def headcount_number(headcount: str | None) -> tuple[int, int] | None:

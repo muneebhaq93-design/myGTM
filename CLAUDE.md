@@ -25,7 +25,10 @@ enriched fact keeps its source URL and a code-set confidence label.
 - **Colours live in two places only:** `gtm/ui.py` and `.streamlit/config.toml`. Page files
   (`views/`, `gtm/panels.py`) never contain a colour code; they use `ui.text(..., "muted")`,
   the badge helpers and the `gtm-*` CSS classes, so a rebrand is one file.
-- **Tests never touch `data/pipeline.db`**: use a temp database or a copy.
+- **Tests never touch `data/pipeline.db`**: use a temp database or a copy. `tests/conftest.py`
+  enforces it (db.connect refuses the real file) and swaps `profiles.PROFILES_DIR` for a temp
+  folder with only `example.yaml` (active). A page or button that opens "the" database must be
+  pointed at a temp one by its test.
 - **Tests never read the real `.env`, keys, internet or Claude**: `tests/conftest.py` (autouse)
   swaps `env.ENV_FILE`, removes the key variables, blocks `requests.Session.send`, outside sockets
   (`socket.connect`/`getaddrinfo`, loopback allowed for Streamlit) and `subprocess.Popen`, and stubs
@@ -42,7 +45,8 @@ enriched fact keeps its source URL and a code-set confidence label.
   profile except `profiles/example.yaml` (the owner's own profile and About me stay private); tests
   load `example.yaml`, never the owner's file
 - `gtm/demo.py` demo mode (`python -m gtm demo`): builds `data/demo/run/demo.db` from the made-up
-  `data/demo/*.csv` (dates as "days ago") with the example profile and an empty `.env`, then opens the
+  `data/demo/*.csv` (dates as "days ago", recent requests as "hours ago") with two demo profiles
+  (`data/demo/profiles.yaml`, copies of the example with one company type each) and an empty `.env`, then opens the
   dashboard with `MYGTM_DEMO=1` (`config.DEMO` points `db.DB_PATH`, `profiles.PROFILES_DIR` and
   `env.ENV_FILE` at that folder; Find new people never searches). Never opens `data/pipeline.db`
 - `gtm/engine.py` the engine run; `gtm/match.py` fit / decision maker / freshness / score rules;
@@ -60,10 +64,40 @@ enriched fact keeps its source URL and a code-set confidence label.
 - `gtm/research.py` public facts for one person (saved in `research`); `gtm/icebreakers.py` facts list,
   prompt, plain-code rules check, saving (`icebreakers` table); `gtm/claude.py` the shared `claude -p` runner;
   `.claude/commands/icebreaker.md` the ice breaker rules (also the `/icebreaker` command)
+- `gtm/split.py` split a profile's workspace by company type, the "Check these" list;
+  `gtm/connections.py` the shared rolling 24-hour connection counter
+- `views/overview.py` the read-only **All profiles** page (first in the menu): numbers per profile
+  + total, the counter, follow-ups due across profiles. No Find new people button
 - `gtm/cli.py` commands (`python -m gtm --help`)
-- `app.py` Streamlit entry point (sidebar menu); `views/` one file per page; `gtm/ui.py` shared look
+- `app.py` Streamlit entry point: the profile switcher at the top of the sidebar (writes
+  active.txt), then the menu; `views/` one file per page; `gtm/ui.py` shared look
 - `HOW_IT_WORKS.md` plain-language guide, updated with every page
 - `.streamlit/config.toml` theme colours; `config.yaml` source settings only (job board slugs, feed URLs)
+
+## Workspace rules (profiles)
+- **Every profile is its own workspace**: companies, people, signals and looked_at carry
+  `profile_id` (the profile's `id:` in its YAML, else its file stem; `profiles.id_of`). Every
+  query (`gtm/queries.py`), engine step and command works inside ONE profile; the same company can
+  exist in two profiles (companies are UNIQUE per profile_id + name). Never read or change another
+  profile's rows, except the shared things below.
+- **Shared across profiles:** the Tavily usage count (one account), the 24-hour connection
+  counter (`gtm/connections.py`, one LinkedIn account) and **never contact twice**
+  (`db.contacted_anywhere`: request sent or any status past To connect, or Not a fit, in ANY
+  profile = never added or queued elsewhere).
+- **Per profile:** finders (`sources:`; not listed = never runs), signals with fresh_days,
+  filters, `people_per_run` (default 10), `max_people_per_company`, optional `short_name`.
+- **Wrong group** (`match.wrong_group`): a lead clearly of another business type than the
+  profile's company types (single-kind finder, or `library.BUSINESS_WORDS` clearly one way) is
+  not added; it goes to looked_at with kind `wrong_group` (Companies page list).
+- **Profile files:** `archived: true` keeps a profile but hides it from the switcher;
+  `profiles/example.yaml` (`profiles.TEMPLATE_FILE`) is only a template for "+ New profile"
+  (`profiles.from_template`), never listed as a workspace. `gtm/split.py` splits a profile by
+  company type (`split-profile`, preview then `--yes`, backup first); unclear companies go to
+  `profiles.CHECK_THESE` (People page "Check these" list, `split.move_company`).
+- **Connection counter:** `people.request_sent_at` (UTC) is set when Request sent goes on and
+  cleared when it goes off; rolling 24 hours, exactly 24 hours old = out; limit and amber point
+  in `config.yaml` (`connections:`); at the limit the switch asks to confirm
+  (`panels.request_sent_changed`). Times are never guessed for older requests.
 
 ## Signal library rules
 - **Only signals and sources we can really fetch** go in `gtm/signal_library.yaml`, each with a
@@ -132,9 +166,10 @@ enriched fact keeps its source URL and a code-set confidence label.
   inference = low. Set by code only, never AI.
 - **date_added** is the one date for a person: the day they joined the Today list.
 - **Find new people, no approval step** (`engine.find_new_people`, the Today button,
-  `python -m gtm add-daily`): each press adds **up to 20** new people, ranked by company score,
-  stamped with today's date. Waiting people (empty date_added) are used first with no searches;
-  the engine runs only if fewer than 20 are waiting. Any number of presses a day. A slot freed
+  `python -m gtm add-daily`): each press adds **up to the profile's `people_per_run`** (default 10)
+  new people to THAT profile, ranked by company score, stamped with today's date. Its queue
+  (waiting people, empty date_added) is used first with no searches; the engine runs only when the
+  queue cannot fill the press. Any number of presses a day. A slot freed
   by "Not a fit" is **never refilled**. The button shows Tavily searches left and credits used.
 - **Skipped people:** "Not a fit" sets status Skip plus an optional `skip_reason` (Wrong size,
   Wrong region, Not GTM, Inactive, Other). The engine must **never suggest a skipped person

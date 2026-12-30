@@ -26,3 +26,9 @@ engine:
   sec_filings_per_run: 40     # Form D filings read per run
   recheck_after_days: 30      # a company that did not fit is looked at again after this
 
+
+# Your LinkedIn connection requests: ONE account, so this counts across every profile, over a
+# rolling 24 hours (not the calendar day). See gtm/connections.py.
+connections:
+  limit_per_24h: 20           # at this many, Today says "Limit reached" and asks before you mark another
+  warn_at: 15                 # from this many the counter turns amber

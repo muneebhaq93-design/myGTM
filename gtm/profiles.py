@@ -17,9 +17,17 @@ engine and the score use comes from the ACTIVE profile:
   hiring_keywords    which job ads count as a hiring signal
   exclusions         words that rule a company out
   signals            which signals count, how fresh they must be (days) and their points
-  sources            which free sources the engine may use
+  sources            the FINDERS: which free sources the engine may use for this profile
+  people_per_run     how many new people one press of "Find new people" adds (default 10)
+
+Each profile is its own WORKSPACE: every company, person and signal in the database carries
+the profile's id (profile_id), and a profile only ever sees its own. The id is stored in the
+file (`id:`) so renaming the file never loses the profile's data; an older file without one
+uses its file name (without .yaml).
 
 Several profiles can be saved; profiles/active.txt holds the name of the one in use.
+A profile you no longer use can be ARCHIVED (`archived: true` in its file): it is kept, with
+its data, but it is not offered as a workspace any more (see list_profiles).
 A goal PRESET fills in sensible signals and titles for a new profile.
 """
 import copy
@@ -94,6 +102,9 @@ FUNCTIONS = {
     "customer": ("Customer success", ["customer success", "customer experience", "support"]),
 }
 
+# How many new people one press of "Find new people" adds, unless the profile says otherwise.
+PEOPLE_PER_RUN = 10
+
 # ---- Goal presets -------------------------------------------------------------------
 # Each preset turns some signals on and picks the usual seniority and functions. You then
 # add your company types (or let the Define ICP page fill them from plain English).
@@ -155,6 +166,7 @@ def new_profile(goal: str, name: str, description: str = "") -> dict:
         "hiring_keywords": list(preset["hiring_keywords"]),
         "exclusions": [],
         "max_people_per_company": 2,   # decision makers kept per company, best title first
+        "people_per_run": PEOPLE_PER_RUN,   # new people one press of "Find new people" adds
         "signals": copy.deepcopy(preset["signals"]),
         "web_phrases": [],        # for the "web mention" signal, e.g. "now accepting new patients"
         "sources": {k: True for k in SOURCES},
@@ -198,8 +210,9 @@ def with_defaults(profile: dict) -> dict:
     # CEO used to be part of "C-level": an older profile that chose C-level keeps its CEOs.
     if "c_level" in p["seniority"] and "ceo" not in p["seniority"]:
         p["seniority"] = [x for x in p["seniority"] if x != "c_level"] + ["ceo", "c_level"]
-    chosen = profile.get("sources")
-    p["sources"] = {k: bool(chosen.get(k, False)) if chosen else True for k in SOURCES}
+    # Finders (sources): only the ones the file switches on run. One that is not listed never runs.
+    chosen = profile.get("sources") or {}
+    p["sources"] = {k: bool(chosen.get(k, False)) for k in SOURCES}
     return p
 
 
@@ -253,6 +266,9 @@ def problems(profile: dict) -> list[str]:
     cap = profile.get("max_people_per_company", 2)
     if not (isinstance(cap, int) and not isinstance(cap, bool) and 1 <= cap <= 20):
         out.append("max_people_per_company must be a whole number from 1 to 20.")
+    per_run = profile.get("people_per_run", PEOPLE_PER_RUN)
+    if not (isinstance(per_run, int) and not isinstance(per_run, bool) and 1 <= per_run <= 50):
+        out.append("people_per_run must be a whole number from 1 to 50.")
     bad = [x for x in profile.get("functions") or [] if x not in FUNCTIONS]
     if bad:
         out.append(f"Unknown function {', '.join(bad)}. Known: {', '.join(FUNCTIONS)}.")
@@ -283,10 +299,32 @@ def file_name(name: str) -> str:
     return f"{slug or 'profile'}.yaml"
 
 
-def list_profiles(folder: Path | None = None) -> list[dict]:
-    """Every saved profile, sorted by name."""
+# The shipped example (profiles/example.yaml) is a TEMPLATE: "+ New profile" on Define ICP can
+# start from a copy of it, but it is not a workspace of its own (not in the switcher).
+TEMPLATE_FILE = "example.yaml"
+
+
+def list_profiles(folder: Path | None = None, include_archived: bool = False,
+                  include_template: bool = False) -> list[dict]:
+    """Every saved profile (your workspaces), sorted by name. Archived ones and the template
+    only if asked for."""
     folder = Path(folder or PROFILES_DIR)   # read when called, so tests can swap it
-    return sorted((load(f.name, folder) for f in folder.glob("*.yaml")), key=lambda p: p["name"].lower())
+    found = (load(f.name, folder) for f in folder.glob("*.yaml")
+             if include_template or f.name != TEMPLATE_FILE)
+    return sorted((p for p in found if include_archived or not p.get("archived")), key=lambda p: p["name"].lower())
+
+
+def from_template(folder: Path | None = None) -> dict | None:
+    """A new, unsaved profile copied from the template (its filters, signals, finders), with no
+    name, file or id, so saving it makes a new, empty workspace. None if there is no template."""
+    folder = Path(folder or PROFILES_DIR)
+    if not (folder / TEMPLATE_FILE).exists():
+        return None
+    p = load(TEMPLATE_FILE, folder)
+    for key in ("file", "id", "archived"):
+        p.pop(key, None)
+    p["name"] = ""
+    return p
 
 
 _cache: dict = {}   # path -> (file's change time and size, the profile read from it)
@@ -303,6 +341,7 @@ def load(file: str, folder: Path | None = None) -> dict:
         with open(path, encoding="utf-8") as f:
             p = with_defaults(yaml.safe_load(f) or {})
         p["file"] = file
+        p["id"] = str(p.get("id") or Path(file).stem)   # the workspace id (see the top of this file)
         cached = _cache[str(path)] = (stamp, p)
     return copy.deepcopy(cached[1])
 
@@ -315,7 +354,9 @@ def save(profile: dict, folder: Path | None = None) -> str:
         raise ValueError("Cannot save this profile:\n- " + "\n- ".join(issues))
     folder.mkdir(exist_ok=True)
     file = profile.get("file") or file_name(profile["name"])
-    data = {k: v for k, v in profile.items() if k != "file"}
+    # The id goes first in the file and never changes, so the profile keeps its data.
+    data = {"id": profile.get("id") or Path(file).stem,
+            **{k: v for k, v in profile.items() if k not in ("file", "id")}}
     with open(folder / file, "w", encoding="utf-8") as f:
         f.write("# My GTM ICP profile. Edit on the Define ICP page or by hand (see HOW_IT_WORKS.md).\n")
         yaml.safe_dump(data, f, sort_keys=False, allow_unicode=True, width=100)
@@ -330,7 +371,7 @@ def active_file(folder: Path | None = None) -> str | None:
         name = chosen.read_text(encoding="utf-8").strip()
         if (folder / name).exists():
             return name
-    files = sorted(f.name for f in folder.glob("*.yaml"))
+    files = [p["file"] for p in list_profiles(folder)]   # never an archived one or the template
     return files[0] if files else None
 
 
@@ -345,7 +386,25 @@ def active(folder: Path | None = None) -> dict:
     """The profile in use. Without any saved profile, an empty Custom one (so pages still open)."""
     folder = Path(folder or PROFILES_DIR)   # read when called, so tests can swap it
     file = active_file(folder)
-    return load(file, folder) if file else new_profile("custom", "No profile yet")
+    return load(file, folder) if file else {**new_profile("custom", "No profile yet"), "id": NO_PROFILE}
+
+
+# The workspace id used when no profile is saved yet (it never has any data).
+NO_PROFILE = "no-profile-yet"
+# Where companies wait when a split could not sort them clearly: the "Check these" list on
+# the People page, where you pick their profile by hand (see gtm/split.py).
+CHECK_THESE = "check-these"
+
+
+def active_id(folder: Path | None = None) -> str:
+    """The id of the profile in use: the workspace every page and command works in."""
+    return active(folder)["id"]
+
+
+def id_of(profile: dict) -> str:
+    """A profile's workspace id: the one in its file, else its file name without .yaml
+    (a profile not saved yet gets the file name it will be saved under)."""
+    return str(profile.get("id") or Path(profile.get("file") or file_name(profile["name"])).stem)
 
 
 # ---- Small helpers the pages and the engine use -------------------------------------

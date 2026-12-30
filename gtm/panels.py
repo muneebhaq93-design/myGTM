@@ -1,11 +1,12 @@
 """Pieces of the detail panels shared by the People and Companies pages, so a company
-looks the same wherever you open it."""
+looks the same wherever you open it. Also the 24-hour connection counter and the Request sent
+switch's "limit reached, are you sure?" step, shared by Today and People."""
 from html import escape
 
 import streamlit as st
 
-from . import db, queries
-from .ui import confidence_badge, text, type_badge
+from . import connections, db, queries
+from .ui import confidence_badge, counter_banner, text, type_badge
 
 
 def website_link(website: str | None) -> str:
@@ -148,3 +149,63 @@ def icebreaker_panel(person_id: int, key: str) -> None:
                         f"{text(escape(r['kind']) + when, 'muted', 'small')}", unsafe_allow_html=True)
         if not found:
             st.caption("Only saved signals were used.")
+
+
+# ---- The 24-hour connection counter (top of Today) ----------------------------------------------
+
+def connection_counter() -> None:
+    """'Connections sent in the last 24 hours: X / 20 (Agencies A · SaaS B)', coloured by how close
+    you are to the limit, with the list of who you sent to and when (your local time)."""
+    s = connections.status(db.connect())
+    html_text = escape(connections.line(s))
+    if s["next_free"]:
+        html_text += f"<br>Limit reached. Next free slot at {escape(connections.local(s['next_free']))}"
+    counter_banner(html_text, s["level"])
+    with st.expander(f"Sent in the last 24 hours ({s['count']})"):
+        if not s["sent"]:
+            st.caption("Nobody in the last 24 hours.")
+        for x in s["sent"]:
+            st.markdown(f"- {connections.local(x['at'])}: **{escape(x['name'])}** ({escape(x['company'])}) · "
+                        f"{escape(connections.profile_label(x['profile_id']))}")
+        if s["untimed"]:
+            st.caption(f"{s['untimed']} earlier requests were marked as sent before the counter existed, so they "
+                       "have no time recorded. They are not counted (their times are never guessed).")
+
+
+# ---- The Request sent switch (Today and People) -------------------------------------------------
+
+def request_sent_changed(pid: int, key: str) -> None:
+    """Runs when a Request sent switch changes. At the 24-hour limit, switching it ON first asks
+    you to confirm (the switch stays off until you say yes)."""
+    sent = st.session_state[key]
+    conn = db.connect()
+    if sent and connections.at_limit(conn):
+        st.session_state["confirm_sent"] = pid
+        return
+    db.set_request_sent(conn, pid, sent)
+    st.toast("Request marked as sent" if sent else "Undone: request not sent")
+
+
+@st.dialog("Connection limit reached")
+def _confirm_sent() -> None:
+    pid = st.session_state["confirm_sent"]
+    conn = db.connect()
+    s = connections.status(conn)
+    who = conn.execute("SELECT name FROM people WHERE id = ?", (pid,)).fetchone()
+    st.write(f"You have sent **{s['count']}** connection requests in the last 24 hours (your limit is "
+             f"{s['limit']}). The next free slot is at **{connections.local(s['next_free'])}**.")
+    st.write(f"Mark **{who['name'] if who else 'this person'}** as sent anyway?")
+    yes, no = st.columns(2)
+    if yes.button("Yes, mark as sent", type="primary", width="stretch"):
+        db.set_request_sent(conn, pid, True)
+        st.session_state.pop("confirm_sent", None)
+        st.rerun()
+    if no.button("Cancel", width="stretch"):
+        st.session_state.pop("confirm_sent", None)
+        st.rerun()
+
+
+def confirm_sent_if_asked() -> None:
+    """Call once per page: shows the confirmation when a switch asked for it."""
+    if st.session_state.get("confirm_sent"):
+        _confirm_sent()

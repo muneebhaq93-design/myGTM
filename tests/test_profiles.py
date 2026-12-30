@@ -57,15 +57,19 @@ def test_problems_are_explained_in_plain_words():
 
 def test_save_list_and_choose_the_active_profile(tmp_path):
     shutil.copy(profiles.PROFILES_DIR / SHIPPED, tmp_path / SHIPPED)
-    assert profiles.active(tmp_path)["file"] == SHIPPED        # the only one, so it is active
+    # The shipped example is only a template: it is never a workspace (nor active) by itself.
+    assert profiles.active_file(tmp_path) is None and profiles.list_profiles(tmp_path) == []
+    copy_of_it = profiles.from_template(tmp_path)
+    assert copy_of_it["name"] == "" and "file" not in copy_of_it and "id" not in copy_of_it
+    assert copy_of_it["company_types"] == profiles.load(SHIPPED, tmp_path)["company_types"]
 
     p = profiles.new_profile("service_provider", "SEO for dentists")
     p["company_types"] = [{**profiles.new_company_type("clinic", "Dental clinic", "Clinic owner"),
                            "keywords": ["dental clinic", "dentist"], "regions": ["UK"], "headcount_max": 20}]
     file = profiles.save(p, tmp_path)
     assert file == "seo-for-dentists.yaml"
-    assert [x["name"] for x in profiles.list_profiles(tmp_path)] == [
-        "Example: job seeker targeting GTM agencies and US SaaS", "SEO for dentists"]
+    assert [x["name"] for x in profiles.list_profiles(tmp_path)] == ["SEO for dentists"]
+    assert len(profiles.list_profiles(tmp_path, include_template=True)) == 2
 
     profiles.set_active(file, tmp_path)
     again = profiles.active(tmp_path)
@@ -83,7 +87,7 @@ def test_hand_written_file_with_missing_parts_still_loads(tmp_path):
     assert p["signals"]["news"]["fresh_days"] == 60                 # default filled in
     assert p["signals"]["hiring"]["use"] is False                  # unlisted signals stay off
     assert p["company_types"][0]["person_label"] == "Cafe founder"
-    assert all(p["sources"].values())                              # no sources listed = all on
+    assert not any(p["sources"].values())                          # a finder not listed never runs
 
 
 def test_region_terms_any_country_and_guessing_a_type():
@@ -99,7 +103,7 @@ def test_region_terms_any_country_and_guessing_a_type():
 def test_old_type_names_become_profile_keys(tmp_path):
     path = tmp_path / "old.db"
     conn = db.connect(path)
-    cid = db.upsert_company(conn, "Old Co", company_type="agency")
+    cid = db.upsert_company(conn, "Old Co", profile_id="example", company_type="agency")
     db.add_person(conn, cid, "Ann", person_type="agency_owner")
     # An old-style signal, written directly (add_signal now refuses the old kind).
     conn.execute("INSERT INTO signals (company_id, kind, title) VALUES (?, 'agency_news', 'New Clay service')", (cid,))
@@ -114,12 +118,14 @@ def test_old_type_names_become_profile_keys(tmp_path):
 def test_cli_profile_commands(capsys, tmp_path, monkeypatch):
     real_connect = db.connect   # the CLI opens a database: use a temporary one, never the real file
     monkeypatch.setattr(db, "connect", lambda p=tmp_path / "t.db": real_connect(p))
-    folder = tmp_path / "profiles"           # only the example profile, so it is the active one
+    folder = tmp_path / "profiles"           # only the example profile, made active by hand
     folder.mkdir()
     shutil.copy(profiles.PROFILES_DIR / SHIPPED, folder / SHIPPED)
     monkeypatch.setattr(profiles, "PROFILES_DIR", folder)
+    profiles.set_active(SHIPPED)
     cli.main(["profiles"])
-    assert f"* {SHIPPED}" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert f"* {SHIPPED}" in out and "[template for + New profile]" in out
     cli.main(["show-profile"])
     out = capsys.readouterr().out
     assert "Agency (Agency owner): US, UK, Ireland, Netherlands, Nordics, Canada, UAE, 5-30 people (unknown size kept)" in out

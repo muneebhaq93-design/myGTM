@@ -1,5 +1,11 @@
 """SQLite storage for My GTM. One file (data/pipeline.db), no server, free.
 
+Every profile is its own WORKSPACE: companies, people, signals and looked_at carry a
+profile_id (the profile's id, see gtm/profiles.py), and every page, query and engine run
+works inside one profile. The same company can be in two profiles as two separate rows.
+Shared by all profiles: the Tavily usage count (one account), and "never contact twice"
+(contacted_anywhere below).
+
 Tables
   companies  one row per company we found (its type comes from your ICP profile)
   people     one row per person we may connect with; each belongs to a company
@@ -11,7 +17,7 @@ Nobody is ever removed automatically: a person is only marked Skip.
 delete_person() exists so you can remove someone on request (GDPR).
 """
 import sqlite3
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from . import clean, library
@@ -32,10 +38,11 @@ STATUSES = ["To connect", "Request sent", "Connected", "Engaging",
 # strongest first. Which ones count, and how fresh they must be, is set in your ICP profile.
 SIGNAL_KINDS = {k: v["name"] for k, v in library.SIGNALS.items()}
 
-SCHEMA = """
+COMPANIES_TABLE = """
 CREATE TABLE IF NOT EXISTS companies (
     id INTEGER PRIMARY KEY,
-    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    profile_id TEXT NOT NULL DEFAULT '',   -- the profile (workspace) this company belongs to
+    name TEXT NOT NULL COLLATE NOCASE,
     website TEXT,
     domain TEXT,                  -- 'acme.com', from the website: the same domain is never added twice
     company_type TEXT,            -- a company type key from your ICP profile, e.g. 'agency'
@@ -50,10 +57,15 @@ CREATE TABLE IF NOT EXISTS companies (
     score INTEGER,                -- 0-100, set by code
     boards_checked_on TEXT,       -- last time we looked for its Greenhouse / Lever / Ashby board
     site_checked_on TEXT,         -- last time we re-read its home page for new tools (website change)
-    date_found TEXT
+    date_found TEXT,
+    UNIQUE(profile_id, name)      -- one company per name in each profile
 );
+"""
+
+SCHEMA = COMPANIES_TABLE + """
 CREATE TABLE IF NOT EXISTS people (
     id INTEGER PRIMARY KEY,
+    profile_id TEXT NOT NULL DEFAULT '',   -- always the same as their company's
     company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
     name TEXT NOT NULL COLLATE NOCASE,
     person_type TEXT,             -- the same key as their company's type (labels come from the profile)
@@ -65,6 +77,8 @@ CREATE TABLE IF NOT EXISTS people (
                                   -- waiting for a free slot on a later day; see Engine rules)
     request_sent INTEGER DEFAULT 0,           -- 1 = you sent a connection request
     request_sent_on TEXT,
+    request_sent_at TEXT,         -- the exact moment you switched Request sent on, in UTC (for the
+                                  -- 24-hour counter); empty for requests marked before it existed
     status TEXT DEFAULT 'To connect',
     skip_reason TEXT,             -- why you marked them "Not a fit" (status Skip)
     next_follow_up TEXT,
@@ -77,6 +91,7 @@ CREATE TABLE IF NOT EXISTS people (
 );
 CREATE TABLE IF NOT EXISTS signals (
     id INTEGER PRIMARY KEY,
+    profile_id TEXT NOT NULL DEFAULT '',   -- always the same as their company's
     company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
     person_id INTEGER REFERENCES people(id) ON DELETE CASCADE,  -- e.g. for founder posts
     kind TEXT NOT NULL,           -- a key of SIGNAL_KINDS
@@ -132,11 +147,19 @@ CREATE TABLE IF NOT EXISTS history (
     action TEXT NOT NULL,
     note TEXT
 );
-CREATE TABLE IF NOT EXISTS looked_at (  -- companies the engine checked that did not fit
-    key TEXT PRIMARY KEY,              -- domain, or the name in lower case
+"""
+
+LOOKED_AT_TABLE = """
+CREATE TABLE IF NOT EXISTS looked_at (  -- companies the engine checked for a profile and did not add
+    profile_id TEXT NOT NULL DEFAULT '',
+    key TEXT NOT NULL,                 -- domain, or the name in lower case
     name TEXT, reason TEXT,
-    checked_on TEXT                    -- looked at again after engine.recheck_after_days
+    kind TEXT DEFAULT 'not_fit',       -- 'not_fit', or 'wrong_group' (e.g. a SaaS company in an agency profile)
+    checked_on TEXT,                   -- looked at again after engine.recheck_after_days
+    PRIMARY KEY (profile_id, key)
 );
+"""
+SCHEMA += LOOKED_AT_TABLE + """
 CREATE TABLE IF NOT EXISTS usage (     -- how many searches a free source used each month
     month TEXT NOT NULL,               -- '2026-12'
     source TEXT NOT NULL,              -- e.g. 'tavily'
@@ -168,29 +191,38 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+def utc_now() -> str:
+    """The moment now in UTC, e.g. '2026-12-30T18:45:05+00:00' (shown in your local time)."""
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
 # ---- Companies -----------------------------------------------------------------
 
-def find_company(conn, name: str = "", website: str | None = None):
-    """The company with this website's domain, else with this name (any case). None if new."""
+def find_company(conn, profile_id: str, name: str = "", website: str | None = None):
+    """The company in this profile with this website's domain, else with this name (any case).
+    None if it is new to this profile."""
     dom = clean.domain(website)
-    row = conn.execute("SELECT * FROM companies WHERE domain = ?", (dom,)).fetchone() if dom else None
-    return row or conn.execute("SELECT * FROM companies WHERE name = ?", (name.strip(),)).fetchone()
+    row = conn.execute("SELECT * FROM companies WHERE profile_id = ? AND domain = ?",
+                       (profile_id, dom)).fetchone() if dom else None
+    return row or conn.execute("SELECT * FROM companies WHERE profile_id = ? AND name = ?",
+                               (profile_id, name.strip())).fetchone()
 
 
-def upsert_company(conn, name: str, **fields) -> int:
-    """Create the company if new; otherwise fill in only fields that are still empty.
-    "Same company" = same domain (acme.com = www.acme.com/about) or same name."""
+def upsert_company(conn, name: str, *, profile_id: str, **fields) -> int:
+    """Create the company in this profile if new; otherwise fill in only fields that are still
+    empty. "Same company" = same domain (acme.com = www.acme.com/about) or same name, inside
+    the same profile."""
     name = name.strip()
     fields = {k: v for k, v in fields.items() if v not in (None, "")}
     if clean.domain(fields.get("website")):
         fields["domain"] = clean.domain(fields["website"])
-    row = find_company(conn, name, fields.get("website"))
+    row = find_company(conn, profile_id, name, fields.get("website"))
     if row is None:
         fields.setdefault("date_found", _today())
-        cols = ["name", *fields]
+        cols = ["profile_id", "name", *fields]
         cur = conn.execute(
             f"INSERT INTO companies ({','.join(cols)}) VALUES ({','.join('?' * len(cols))})",
-            [name, *fields.values()])
+            [profile_id, name, *fields.values()])
         conn.commit()
         return cur.lastrowid
     empty = {k: v for k, v in fields.items() if not row[k] or row[k] == "unknown"}
@@ -227,10 +259,11 @@ def add_signal(conn, company_id: int, kind: str, title: str, detail: str = "", u
     """Save a signal (skipped if we already have it). Returns True if it was new."""
     if kind not in SIGNAL_KINDS:
         raise ValueError(f"Unknown signal kind {kind!r}; use one of {list(SIGNAL_KINDS)}")
+    # The signal belongs to the same profile as its company.
     cur = conn.execute(
-        "INSERT OR IGNORE INTO signals (company_id, person_id, kind, title, detail, url, signal_date, source) "
-        "VALUES (?,?,?,?,?,?,?,?)",
-        (company_id, person_id, kind, title, detail, url, signal_date, source))
+        "INSERT OR IGNORE INTO signals (profile_id, company_id, person_id, kind, title, detail, url, signal_date, "
+        "source) VALUES ((SELECT profile_id FROM companies WHERE id = ?),?,?,?,?,?,?,?,?)",
+        (company_id, company_id, person_id, kind, title, detail, url, signal_date, source))
     conn.commit()
     if cur.rowcount:
         refresh_why_now(conn, company_id)
@@ -340,7 +373,8 @@ def add_person(conn, company_id: int, name: str, role: str = "", person_type: st
                        (company_id, name)).fetchone()
     if row:
         return row["id"], False
-    cols = {"company_id": company_id, "name": name, "role": role.strip(),
+    profile_id = conn.execute("SELECT profile_id FROM companies WHERE id = ?", (company_id,)).fetchone()[0]
+    cols = {"profile_id": profile_id, "company_id": company_id, "name": name, "role": role.strip(),
             "person_type": person_type or None, "linkedin_url": linkedin_url.strip() or None,
             "date_added": _today(), **fields}
     cur = conn.execute(
@@ -349,6 +383,22 @@ def add_person(conn, company_id: int, name: str, role: str = "", person_type: st
     conn.commit()
     refresh_why_now(conn, company_id)
     return cur.lastrowid, True
+
+
+# Statuses that mean you already did something with a person (or chose not to).
+UNTOUCHED = "To connect"
+
+
+def contacted_anywhere(conn, name: str, company_name: str = "", website: str | None = None) -> bool:
+    """True if this person (same name, same company by domain or name) is in ANY profile as
+    someone you contacted (request sent, or any status past To connect) or marked Not a fit.
+    Such a person is never added again, in any profile: your LinkedIn account is one."""
+    dom = clean.domain(website)
+    return conn.execute(
+        "SELECT 1 FROM people p JOIN companies c ON c.id = p.company_id "
+        "WHERE p.name = ? AND (p.request_sent = 1 OR p.status != ?) "
+        "AND (c.name = ? OR (? != '' AND c.domain = ?)) LIMIT 1",
+        (name.strip(), UNTOUCHED, company_name.strip(), dom or "", dom or "")).fetchone() is not None
 
 
 def update_person(conn, person_id: int, **fields) -> None:
@@ -364,16 +414,18 @@ def log_history(conn, person_id: int, action: str, note: str = "", on: str | Non
     conn.commit()
 
 
-def set_request_sent(conn, person_id: int, sent: bool) -> None:
-    """The 'Request sent' toggle. On: save today's date. Off: undo it."""
+def set_request_sent(conn, person_id: int, sent: bool, at: str | None = None) -> None:
+    """The 'Request sent' toggle. On: save today's date and the exact time in UTC (it counts for
+    the 24-hour connection counter). Off: undo both, so it no longer counts."""
     p = conn.execute("SELECT status FROM people WHERE id = ?", (person_id,)).fetchone()
     if sent:
         status = "Request sent" if p["status"] == "To connect" else p["status"]
-        update_person(conn, person_id, request_sent=1, request_sent_on=_today(), status=status)
+        update_person(conn, person_id, request_sent=1, request_sent_on=_today(),
+                      request_sent_at=at or utc_now(), status=status)
         log_history(conn, person_id, "Sent connection request")
     else:
         status = "To connect" if p["status"] == "Request sent" else p["status"]
-        update_person(conn, person_id, request_sent=0, request_sent_on=None, status=status)
+        update_person(conn, person_id, request_sent=0, request_sent_on=None, request_sent_at=None, status=status)
         log_history(conn, person_id, "Undid 'request sent'")
 
 

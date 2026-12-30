@@ -8,13 +8,13 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
-from gtm import db, panels, profiles, queries
+from gtm import db, panels, profiles, queries, split
 from gtm.ui import apply_theme, card, page_header, status_badge, text, type_badge
 
 apply_theme()
 conn = db.connect()
 profile = profiles.active()   # the person types (labels) come from your ICP profile
-everyone = queries.all_people(conn)
+everyone = queries.all_people(conn, profile["id"])   # this profile's workspace only
 # People the engine found but who have not joined Today yet (empty date_added) are not on
 # your list; "Find new people" on Today brings them in, best first.
 waiting = [p for p in everyone if p["status"] != "Skip" and not p["date_added"]]
@@ -34,7 +34,8 @@ def save_field(pid: int, field: str, key: str) -> None:
 
 
 def on_sent(pid: int) -> None:
-    db.set_request_sent(db.connect(), pid, st.session_state[f"p_sent_{pid}"])
+    # Saves the exact time (for the 24-hour counter); at the limit it asks you first.
+    panels.request_sent_changed(pid, f"p_sent_{pid}")
 
 
 def on_status(pid: int) -> None:
@@ -63,6 +64,41 @@ def delete(pid: int, name: str) -> None:
     forget_table_selection()
     st.toast(f"Deleted {name} and everything stored about them")
 
+
+panels.confirm_sent_if_asked()
+
+# ---- "Check these": companies a profile split could not sort, waiting for your pick ---------
+# They belong to no profile yet, so the list shows on every profile's People page.
+def move_to_profile(company_id: int, name: str) -> None:
+    file = st.session_state[f"check_pick_{company_id}"]
+    target = profiles.load(file)
+    try:
+        split.move_company(db.connect(), company_id, target)
+        st.toast(f"{name} moved to {target['name']}")
+    except ValueError as e:
+        st.session_state["check_error"] = str(e)
+
+
+to_check = split.check_these(conn)
+if to_check:
+    workspaces = {p["file"]: p["name"] for p in profiles.list_profiles()}
+    n_people = sum(len(c["people"]) for c in to_check)
+    with st.expander(f"Check these: {n_people} people at {len(to_check)} companies need a profile", expanded=True):
+        st.caption("These could not be sorted clearly. Pick the right profile for each company: it moves there "
+                   "with its people and signals, and every status, date and Not a fit stays exactly as it is.")
+        if st.session_state.get("check_error"):
+            st.error(st.session_state.pop("check_error"))
+        for c in to_check:
+            who, pick, go = st.columns([3.2, 2, 1], vertical_alignment="center")
+            people_line = ", ".join(f"{x['name']} ({x['status']})" for x in c["people"]) or "no people yet"
+            why = "; ".join(w for _, w in split.evidence(conn, c)) or "its type did not match a profile"
+            who.markdown(f"**{escape(c['name'])}** · typed '{escape(c['company_type'] or 'none')}'<br>"
+                         f"{text(escape(people_line), 'sub')}<br>{text(escape(why), 'muted', 'small')}",
+                         unsafe_allow_html=True)
+            pick.selectbox("Profile", list(workspaces), format_func=workspaces.get, key=f"check_pick_{c['id']}",
+                           label_visibility="collapsed")
+            go.button("Move", key=f"check_move_{c['id']}", on_click=move_to_profile, args=(c["id"], c["name"]),
+                      width="stretch")
 
 # ---- Which list, and the filters ---------------------------------------------------------
 # Fixed option names (a count inside the name would change and confuse the control).

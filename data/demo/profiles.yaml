@@ -1,0 +1,11 @@
+# Two made-up workspaces for demo mode. Each is a copy of the example profile
+# (profiles/example.yaml) that keeps only one of its company types, so every demo company goes
+# to the profile of its type (companies.csv, company_type).
+- file: demo-agency-owners.yaml
+  name: "Demo: agency owners"
+  short_name: Agencies
+  company_type: agency
+- file: demo-saas-founders.yaml
+  name: "Demo: SaaS founders"
+  short_name: SaaS
+  company_type: saas

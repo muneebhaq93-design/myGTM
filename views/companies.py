@@ -11,11 +11,20 @@ from gtm.ui import apply_theme, card, page_header, status_badge, text, type_badg
 apply_theme()
 conn = db.connect()
 profile = profiles.active()   # the company types come from your ICP profile
-companies = queries.all_companies(conn)
+companies = queries.all_companies(conn, profile["id"])   # this profile's workspace only
 
 page_header("Companies", f"{len(companies)} companies found. Discovery starts here; outreach happens with their people.")
 
 # ---- Filters -----------------------------------------------------------------------------
+# Companies the engine found for this profile but did not add, because they clearly belong
+# to another group (for example a SaaS company in an agency profile).
+skipped_group = queries.wrong_group(conn, profile["id"])
+if skipped_group:
+    with st.expander(f"Skipped: wrong group ({len(skipped_group)})"):
+        st.caption("Found for this profile but not added: they clearly belong to another group.")
+        st.dataframe(pd.DataFrame([{"Company": r["name"], "Why": r["reason"], "Checked": r["checked_on"]}
+                                   for r in skipped_group]), hide_index=True, width="stretch")
+
 f1, f2, f3, f4 = st.columns([2.4, 1.3, 1.5, 1.5], vertical_alignment="bottom")
 search = f1.text_input("Search", placeholder="Company, what they do or tech stack")
 kinds = {t["label"]: t["key"] for t in profile["company_types"]}

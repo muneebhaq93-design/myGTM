@@ -4,21 +4,27 @@
     python -m gtm demo --build-only just build it (used by the tests)
 
 The made-up data lives in data/demo/*.csv (shared on GitHub). build() turns it into a new
-database in data/demo/run/demo.db, next to a copy of the example profile and an empty .env.
+database in data/demo/run/demo.db, next to two made-up profiles (data/demo/profiles.yaml: an
+agency workspace and a SaaS workspace, each a copy of the example profile with one company
+type), the example itself (as the template for "+ New profile") and an empty .env.
 The dashboard is then started with MYGTM_DEMO=1, which points db.DB_PATH, profiles.PROFILES_DIR
 and env.ENV_FILE at that folder (see gtm/config.py). Your real data/pipeline.db, your own
 profiles and your .env are never opened.
 
 Dates in the CSV files are "days ago", so the demo always looks fresh: people added 0 days ago
-are on Today, people with no date are waiting for the "Find new people" button.
+are on Today, people with no date are waiting for the "Find new people" button. A few requests
+are "hours ago", so the 24-hour connection counter has something to count.
 """
+import copy
 import csv
 import os
 import shutil
 import subprocess
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+
+import yaml
 
 from . import db, engine, profiles
 from .config import DEMO_DIR, DEMO_RUN, ROOT
@@ -40,23 +46,42 @@ def _day(days_ago: str, today: date, future: bool = False) -> str | None:
     return (today + timedelta(days=n) if future else today - timedelta(days=n)).isoformat()
 
 
-def build(run_dir: Path | str = DEMO_RUN, data_dir: Path | str = DEMO_DIR, today: date | None = None) -> dict:
-    """Build a fresh demo folder (database, example profile, empty .env). Returns counts."""
+def demo_profiles(run_dir: Path, data_dir: Path) -> dict[str, dict]:
+    """Save the demo profiles (data/demo/profiles.yaml) into the run folder.
+    Returns {company type key: that profile}; the first one is made active."""
+    template = profiles.load(EXAMPLE_PROFILE, run_dir / "profiles")
+    with open(Path(data_dir) / "profiles.yaml", encoding="utf-8") as f:
+        wanted = yaml.safe_load(f)
+    by_type = {}
+    for w in wanted:
+        p = copy.deepcopy(template)
+        p.update(file=w["file"], id=Path(w["file"]).stem, name=w["name"], short_name=w["short_name"])
+        p["company_types"] = [t for t in template["company_types"] if t["key"] == w["company_type"]]
+        profiles.save(p, run_dir / "profiles")
+        by_type[w["company_type"]] = profiles.load(w["file"], run_dir / "profiles")
+    profiles.set_active(wanted[0]["file"], run_dir / "profiles")
+    return by_type
+
+
+def build(run_dir: Path | str = DEMO_RUN, data_dir: Path | str = DEMO_DIR, today: date | None = None,
+          now: datetime | None = None) -> dict:
+    """Build a fresh demo folder (database, two demo profiles, empty .env). Returns counts."""
     run_dir, today = Path(run_dir), today or date.today()
+    now = now or datetime.now(timezone.utc)
     if run_dir.resolve() in {(ROOT / "data").resolve(), ROOT.resolve()}:
         raise ValueError("The demo folder must be its own folder, never data/ itself.")
     if run_dir.exists():
         shutil.rmtree(run_dir)                       # always start from scratch
     (run_dir / "profiles").mkdir(parents=True)
-    shutil.copy(ROOT / "profiles" / EXAMPLE_PROFILE, run_dir / "profiles" / EXAMPLE_PROFILE)
-    profiles.set_active(EXAMPLE_PROFILE, run_dir / "profiles")
+    shutil.copy(ROOT / "profiles" / EXAMPLE_PROFILE, run_dir / "profiles" / EXAMPLE_PROFILE)   # the template
+    by_type = demo_profiles(run_dir, Path(data_dir))
     (run_dir / ".env").write_text("# Demo mode: no keys, so nothing is searched or spent.\n", encoding="utf-8")
 
     conn = db.connect(run_dir / "demo.db")
     ids = {}
     for c in _rows("companies.csv", data_dir):
         ids[c["name"]] = cid = db.upsert_company(
-            conn, c["name"], website=c["website"], company_type=c["company_type"], country=c["country"],
+            conn, c["name"], profile_id=by_type[c["company_type"]]["id"], website=c["website"], company_type=c["company_type"], country=c["country"],
             headcount=c["headcount"], founded_year=int(c["founded_year"]) if c["founded_year"] else None,
             funding_status=c["funding_status"], last_funding=c["last_funding"], tech_stack=c["tech_stack"],
             what_they_do=c["what_they_do"], date_found=_day(c["found_days_ago"], today))
@@ -73,10 +98,16 @@ def build(run_dir: Path | str = DEMO_RUN, data_dir: Path | str = DEMO_DIR, today
         cid = ids[p["company"]]
         kind = conn.execute("SELECT company_type FROM companies WHERE id = ?", (cid,)).fetchone()[0]
         sent_on = _day(p["request_sent_days_ago"], today)
+        sent_at = None                                        # the exact time (24-hour counter), in UTC
+        if (p.get("request_sent_hours_ago") or "").strip():
+            at = now - timedelta(hours=float(p["request_sent_hours_ago"]))
+            sent_at, sent_on = at.isoformat(timespec="seconds"), at.astimezone().date().isoformat()
+        elif sent_on:
+            sent_at = f"{sent_on}T12:00:00+00:00"            # days ago: outside the 24-hour window
         pid, _ = db.add_person(
             conn, cid, p["name"], p["role"], person_type=kind, date_added=_day(p["added_days_ago"], today),
             status=p["status"], skip_reason=p["skip_reason"] or None, notes=p["notes"] or None,
-            request_sent=int(bool(sent_on)), request_sent_on=sent_on,
+            request_sent=int(bool(sent_on)), request_sent_on=sent_on, request_sent_at=sent_at,
             next_follow_up=_day(p["follow_up_in_days"], today, future=True))
         people[p["name"]] = pid
         if sent_on:
@@ -100,8 +131,9 @@ def build(run_dir: Path | str = DEMO_RUN, data_dir: Path | str = DEMO_DIR, today
         db.update_person(conn, pid, icebreakers_on=today.isoformat())
     conn.commit()
 
-    # Scores come from the example profile, exactly as for real data.
-    engine.rescore(conn, profiles.load(EXAMPLE_PROFILE, run_dir / "profiles"), today.isoformat())
+    # Scores come from each demo profile, exactly as for real data.
+    for profile in by_type.values():
+        engine.rescore(conn, profile, today.isoformat())
     counts = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
               for t in ("companies", "people", "signals", "icebreakers")}
     conn.close()

@@ -130,6 +130,7 @@ exclusions:
 - robotics
 - biotech
 max_people_per_company: 2
+people_per_run: 10
 signals:
   funding:
     use: true

@@ -26,6 +26,7 @@ apply_theme()
 saved = profiles.list_profiles()
 active_file = profiles.active_file()
 NEW = "new"
+TEMPLATE = "template"   # "+ New profile" started from a copy of the shipped example
 
 page_header("Define ICP", "Who you want to meet: the same standard filters for everyone, "
             "whatever your goal. The engine, the score and every page follow the active profile.")
@@ -37,12 +38,15 @@ if not saved:
 
 def start_draft(choice: str, goal: str = "job_seeker") -> None:
     """Load a saved profile, or a new one from a goal preset, into the form."""
-    if choice == NEW:
+    if choice == NEW and goal == TEMPLATE:
+        draft = profiles.from_template()
+    elif choice == NEW:
         draft = profiles.new_profile(goal, "")
         draft["company_types"] = [profiles.new_company_type("type1", "Company", "Founder")]
     else:
         draft = profiles.load(choice)
     st.session_state["icp_draft"] = draft
+    st.session_state["icp_start"] = goal if choice == NEW else None
     st.session_state["icp_v"] = st.session_state.get("icp_v", 0) + 1
 
 
@@ -64,12 +68,19 @@ def collect() -> dict:
     get = lambda name, default: ss.get(k(name), default)
     p["name"] = get("name", p["name"]).strip()
     p["description"] = get("description", p.get("description") or "")
+    short = (get("short_name", p.get("short_name") or "") or "").strip()
+    if short:
+        p["short_name"] = short
+    else:
+        p.pop("short_name", None)
     p["about_me"] = about_me.normalize({f: get(f"me_{f}", (p.get("about_me") or {}).get(f)) for f in about_me.FIELDS})
     p["seniority"] = get("seniority", p["seniority"])
     p["functions"] = get("functions", p["functions"])
     p["hiring_keywords"] = get("hiring", p["hiring_keywords"])
     p["exclusions"] = get("exclusions", p["exclusions"])
     p["web_phrases"] = get("phrases", p.get("web_phrases") or [])
+    p["people_per_run"] = int(get("per_run", p.get("people_per_run") or profiles.PEOPLE_PER_RUN))
+    p["max_people_per_company"] = int(get("per_company", p.get("max_people_per_company") or 2))
     for i, t in enumerate(p["company_types"]):
         t["label"] = get(f"t{i}_label", t["label"]).strip()
         t["person_label"] = get(f"t{i}_person", t["person_label"]).strip()
@@ -121,23 +132,32 @@ choices = [NEW] + list(names)
 current = draft.get("file") or NEW
 pick, goal_col = st.columns([2, 2], vertical_alignment="bottom")
 choice = pick.selectbox("Profile", choices, index=choices.index(current) if current in choices else 0,
-                        format_func=lambda f: "＋ New profile" if f == NEW else names[f], key=f"icp_pick_{v}")
+                        format_func=lambda f: "＋ New profile" if f == NEW else names[f], key=f"icp_pick_{v}",
+                        help="A new profile is its own, empty workspace: its own filters, finders, signals, "
+                             "people and Find new people.")
 if choice != current:
     start_draft(choice)
     st.rerun()
 if choice == NEW:
-    goals = list(profiles.PRESETS)
-    goal = goal_col.selectbox("Start from a goal preset", goals, index=goals.index(draft["goal"]),
-                              format_func=lambda g: profiles.PRESETS[g]["label"] + (" (from scratch)" if g == "custom" else ""),
-                              key=f"icp_goal_{v}", help="Sets the usual signals, seniority and functions for that goal.")
-    if goal != draft["goal"]:
+    goals = list(profiles.PRESETS) + ([TEMPLATE] if profiles.from_template() else [])
+    started = st.session_state.get("icp_start") or draft["goal"]
+    goal = goal_col.selectbox("Start from", goals, index=goals.index(started) if started in goals else 0,
+                              format_func=lambda g: "The example profile (a copy of its filters)" if g == TEMPLATE
+                              else profiles.PRESETS[g]["label"] + (" (from scratch)" if g == "custom" else ""),
+                              key=f"icp_goal_{v}", help="A goal preset sets the usual signals, seniority and functions; "
+                              "the example profile copies its filters, signals and finders. Either way you get a new, "
+                              "empty workspace.")
+    if goal != started:
         start_draft(NEW, goal)
         st.rerun()
 else:
     goal_col.caption(f"Goal: **{profiles.PRESETS[draft['goal']]['label']}**. "
                      f"{profiles.PRESETS[draft['goal']]['help']}")
 
-st.text_input("Profile name", value=draft["name"], key=k("name"), placeholder="e.g. SEO clients in the UK")
+a, b = st.columns([3, 1.3])
+a.text_input("Profile name", value=draft["name"], key=k("name"), placeholder="e.g. SEO clients in the UK")
+b.text_input("Short name", value=draft.get("short_name") or "", key=k("short_name"), max_chars=20,
+             placeholder="e.g. Agencies", help="Used in the 24-hour connection counter on Today.")
 
 # ---- 2. Plain English -> filters (Claude) ---------------------------------------------------
 with card("icp_english"):
@@ -304,6 +324,13 @@ with card("icp_person"):
                   key=k("hiring"), accept_new_options=True, placeholder="e.g. revops, seo, copywriter")
     b.multiselect("Rule out companies that mention", draft["exclusions"], default=draft["exclusions"],
                   key=k("exclusions"), accept_new_options=True, placeholder="e.g. staffing")
+    a, b = st.columns(2)
+    a.number_input("New people per press of Find new people", min_value=1, max_value=50, step=1,
+                   value=int(draft.get("people_per_run") or profiles.PEOPLE_PER_RUN), key=k("per_run"),
+                   help="How many new people one press adds to this profile's Today (people_per_run).")
+    b.number_input("Decision makers kept per company", min_value=1, max_value=20, step=1,
+                   value=int(draft.get("max_people_per_company") or 2), key=k("per_company"),
+                   help="Best titles first (max_people_per_company).")
 
 # ---- Signals and sources (from the signal library) -----------------------------------------
 st.markdown("## Signals and sources")
@@ -357,7 +384,8 @@ with card("icp_signals"):
                              "faint", "small"), unsafe_allow_html=True)
 
 with card("icp_sources"):
-    st.markdown("#### Sources: where the engine may look")
+    st.markdown("#### Finders (sources): where the engine may look for this profile")
+    st.caption("A finder that is not ticked never runs for this profile.")
     src_rows = []
     for key in ranked(list(draft["sources"]), notes.get("source_order") or []):
         entry = library.SOURCES[key]

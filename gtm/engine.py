@@ -19,6 +19,12 @@ One run (python -m gtm discover):
 
 Only the signals and sources ticked in the active profile are used (see the signal library,
 gtm/signal_library.yaml): a signal that is off is never fetched, and never spends a credit.
+
+Every run works inside ONE profile's workspace (profile["id"]): it only reads, adds and scores
+that profile's companies, people and signals. Two things are shared by every profile: the
+Tavily budget (one account) and "never contact twice" (db.contacted_anywhere). A lead that
+clearly belongs to another group (match.wrong_group) is not added; it goes on the profile's
+"skipped: wrong group" list (looked_at, kind 'wrong_group') with the reason.
 """
 import re
 from dataclasses import dataclass, field
@@ -41,6 +47,7 @@ class Run:
     tavily_used: int = 0      # Tavily credits this run spent (as Tavily reported for each search)
     tavily_after: dict | None = None   # the month's count, read again from your account at the end
     not_fit: int = 0
+    wrong_group: int = 0      # leads that clearly belong to another group (not added)
     log: list[str] = field(default_factory=list)
 
 
@@ -131,14 +138,17 @@ def save_people(conn, profile: dict, company_id: int, type_key: str, people) -> 
     """Add decision makers only (they wait for a Today slot), best title first, up to the
     profile's max_people_per_company (people you marked Not a fit do not use a place).
     Returns how many were new. Someone already there, including anyone you marked Not a fit,
-    is never added again. A person needs a title from a source; none is ever assumed."""
+    is never added again, and nor is anyone you contacted or marked Not a fit in ANY profile.
+    A person needs a title from a source; none is ever assumed."""
     cap = profile.get("max_people_per_company", 2)
+    company = conn.execute("SELECT name, website FROM companies WHERE id = ?", (company_id,)).fetchone()
     have = conn.execute("SELECT COUNT(*) FROM people WHERE company_id = ? AND status != 'Skip'",
                         (company_id,)).fetchone()[0]
     keep, seen = [], set()
     for p in sorted(people, key=lambda p: match.title_rank(profile, p.title)):
         if (match.is_decision_maker(profile, p.title) and match.looks_like_a_name(p.name)
-                and p.name.lower() not in seen):
+                and p.name.lower() not in seen
+                and not db.contacted_anywhere(conn, p.name, company["name"], company["website"])):
             seen.add(p.name.lower())
             keep.append(p)
     added = 0
@@ -154,25 +164,32 @@ def save_people(conn, profile: dict, company_id: int, type_key: str, people) -> 
     return added
 
 
-def looked_at_recently(conn, key: str, days: int) -> bool:
-    row = conn.execute("SELECT checked_on FROM looked_at WHERE key = ?", (key,)).fetchone()
+def looked_at_recently(conn, profile_id: str, key: str, days: int) -> bool:
+    row = conn.execute("SELECT checked_on FROM looked_at WHERE profile_id = ? AND key = ?",
+                       (profile_id, key)).fetchone()
     return bool(row and row["checked_on"] >= (date.today() - timedelta(days=days)).isoformat())
 
 
-def remember_not_fit(conn, lead: Lead, reasons: list[str]) -> None:
-    conn.execute("INSERT OR REPLACE INTO looked_at (key, name, reason, checked_on) VALUES (?, ?, ?, ?)",
-                 (_key(lead.name, lead.website), lead.name, "; ".join(reasons)[:300], date.today().isoformat()))
+def remember_not_fit(conn, profile_id: str, lead: Lead, reasons: list[str], kind: str = "not_fit") -> None:
+    """Remember a lead this profile did not add, so it is not looked up again for a while.
+    kind 'wrong_group' = it clearly belongs to another group (shown on the Companies page)."""
+    conn.execute("INSERT OR REPLACE INTO looked_at (profile_id, key, name, reason, kind, checked_on) "
+                 "VALUES (?, ?, ?, ?, ?, ?)",
+                 (profile_id, _key(lead.name, lead.website), lead.name, "; ".join(reasons)[:300], kind,
+                  date.today().isoformat()))
     conn.commit()
 
 
 # ---- 1. Open job ads: still open? -------------------------------------------------------
 
-def recheck_hiring(conn, http, max_checks: int = 60) -> int:
+def recheck_hiring(conn, http, max_checks: int = 60, profile_id: str | None = None) -> int:
     """Delete hiring signals whose job page is gone (404 / 410, or a job board's "no longer
-    open" redirect). Returns how many were removed."""
+    open" redirect), in one profile (or every profile if profile_id is None). Returns how many
+    were removed."""
     removed = 0
     rows = conn.execute("SELECT id, company_id, url FROM signals WHERE kind = 'hiring' AND url LIKE 'http%' "
-                        "ORDER BY signal_date DESC LIMIT ?", (max_checks,)).fetchall()
+                        "AND (? IS NULL OR profile_id = ?) ORDER BY signal_date DESC LIMIT ?",
+                        (profile_id, profile_id, max_checks)).fetchall()
     for row in rows:
         if web.is_linkedin(row["url"]) or "news.ycombinator.com" in row["url"]:
             continue
@@ -242,9 +259,9 @@ def check_boards(conn, http, profile: dict, today, out: "Run", recheck_days: int
     rows = conn.execute(
         "SELECT c.*, (SELECT GROUP_CONCAT(value, ' ') FROM facts f WHERE f.company_id = c.id "
         "AND f.field = 'job_board') AS boards FROM companies c "
-        "WHERE COALESCE(c.score, 0) > 0 AND (boards_checked_on IS NULL OR boards_checked_on < ? OR EXISTS "
-        "(SELECT 1 FROM facts f WHERE f.company_id = c.id AND f.field = 'job_board')) "
-        "ORDER BY c.score DESC LIMIT ?", (since, max_companies)).fetchall()
+        "WHERE c.profile_id = ? AND COALESCE(c.score, 0) > 0 AND (boards_checked_on IS NULL OR boards_checked_on < ? "
+        "OR EXISTS (SELECT 1 FROM facts f WHERE f.company_id = c.id AND f.field = 'job_board')) "
+        "ORDER BY c.score DESC LIMIT ?", (profiles.id_of(profile), since, max_companies)).fetchall()
     with_board = new = dropped = 0
     for c in rows:
         known = [tuple(b.split(":", 1)) for b in (c["boards"] or "").split()]
@@ -438,7 +455,7 @@ def save_company(conn, profile: dict, t: dict, lead: Lead, today) -> int:
     # "San Francisco, CA, USA; United States of America" is saved as the region it matched ("US").
     country = (clean.mentions_region(lead.country, t["regions"]) if t["regions"] else "") or lead.country
     cid = db.upsert_company(
-        conn, lead.name, website=lead.website or None, company_type=t["key"],
+        conn, lead.name, profile_id=profiles.id_of(profile), website=lead.website or None, company_type=t["key"],
         country=country or None, headcount=clean.normalize_headcount(lead.headcount)[0] or None,
         founded_year=lead.founded_year, funding_status=lead.funding_status or None,
         last_funding=lead.last_funding or None, tech_stack=lead.tech_stack or None,
@@ -484,9 +501,9 @@ def check_websites(conn, http, profile: dict, today, out: Run, every_days: int =
         return
     since = (date.fromisoformat(today) - timedelta(days=every_days)).isoformat()
     rows = conn.execute(
-        "SELECT * FROM companies WHERE website IS NOT NULL AND website != '' AND COALESCE(score, 0) > 0 "
-        "AND COALESCE(site_checked_on, date_found, '') < ? ORDER BY score DESC LIMIT ?",
-        (since, max_companies)).fetchall()
+        "SELECT * FROM companies WHERE profile_id = ? AND website IS NOT NULL AND website != '' "
+        "AND COALESCE(score, 0) > 0 AND COALESCE(site_checked_on, date_found, '') < ? ORDER BY score DESC LIMIT ?",
+        (profiles.id_of(profile), since, max_companies)).fetchall()
     new = 0
     for c in rows:
         home = c["website"] if c["website"].startswith("http") else f"https://{c['website']}"
@@ -533,7 +550,8 @@ def tidy_people(conn, profile: dict | None = None) -> list[dict]:
     profile = profile or profiles.active()
     cap = profile.get("max_people_per_company", 2)
     out = []
-    for c in conn.execute("SELECT id, name FROM companies ORDER BY name").fetchall():
+    for c in conn.execute("SELECT id, name FROM companies WHERE profile_id = ? ORDER BY name",
+                          (profiles.id_of(profile),)).fetchall():
         people = [dict(r) for r in conn.execute("SELECT * FROM people WHERE company_id = ? AND status != 'Skip' "
                                                 "ORDER BY id", (c["id"],))]
         names = [p["name"].lower() for p in people]
@@ -564,12 +582,15 @@ def tidy_people(conn, profile: dict | None = None) -> list[dict]:
 
 # ---- Funds and property companies from SEC Form D (clean-up) -------------------------------
 
-def non_operating_companies(conn) -> list[dict]:
+def non_operating_companies(conn, profile_id: str | None = None) -> list[dict]:
     """Saved companies from SEC Form D that are funds, banks, insurers or property companies
-    (by the industry group we saved from the filing, or by their name)."""
+    (by the industry group we saved from the filing, or by their name), in one profile (or
+    every profile if profile_id is None)."""
     out = []
-    for c in conn.execute("SELECT id, name, what_they_do FROM companies WHERE what_they_do LIKE 'Industry (SEC Form D):%' "
-                          "OR id IN (SELECT company_id FROM signals WHERE source = 'sec_form_d')").fetchall():
+    for c in conn.execute("SELECT id, name, what_they_do FROM companies WHERE (? IS NULL OR profile_id = ?) AND "
+                          "(what_they_do LIKE 'Industry (SEC Form D):%' "
+                          "OR id IN (SELECT company_id FROM signals WHERE source = 'sec_form_d'))",
+                          (profile_id, profile_id)).fetchall():
         industry = (c["what_they_do"] or "").removeprefix("Industry (SEC Form D):").strip()
         if not sec.is_operating_company(industry, c["name"]):
             people = conn.execute("SELECT COUNT(*) FROM people WHERE company_id = ?", (c["id"],)).fetchone()[0]
@@ -580,11 +601,11 @@ def non_operating_companies(conn) -> list[dict]:
 # ---- 7. Scores and "why now" ----------------------------------------------------------------
 
 def rescore(conn, profile: dict | None = None, today=None) -> int:
-    """Score every company again from the active profile and set each person's why now.
+    """Score every company IN THIS PROFILE again and set each person's why now.
     Returns how many companies fit (score above 0)."""
     profile = profile or profiles.active()
     fits = 0
-    for c in conn.execute("SELECT * FROM companies").fetchall():
+    for c in conn.execute("SELECT * FROM companies WHERE profile_id = ?", (profiles.id_of(profile),)).fetchall():
         sigs = [dict(s) for s in conn.execute("SELECT * FROM signals WHERE company_id = ?", (c["id"],))]
         value, _ = match.score(profile, dict(c), sigs, today)
         best = match.best_signal(profile, sigs, today)
@@ -628,8 +649,9 @@ def run(conn, profile: dict | None = None, only: list[str] | None = None, cfg: d
     today = today or date.today().isoformat()
     out = Run()
 
+    pid = profiles.id_of(profile)   # this run's workspace
     if any(profiles.source_on(profile, k) for k in ("greenhouse", "lever", "ashby")) and not only:
-        out.closed_jobs = recheck_hiring(conn, http)
+        out.closed_jobs = recheck_hiring(conn, http, profile_id=pid)
 
     # One Tavily budget for the whole run (HubSpot pages, people, news), never past the free limit.
     # It starts from the real count in your Tavily account (a free call).
@@ -647,7 +669,7 @@ def run(conn, profile: dict | None = None, only: list[str] | None = None, cfg: d
     # 3. Known companies: only their new signals and people.
     candidates = []
     for lead in leads:
-        row = db.find_company(conn, lead.name, lead.website)
+        row = db.find_company(conn, pid, lead.name, lead.website)
         if row:
             for s in fresh_signals(profile, lead.signals, today):
                 out.new_signals += save_signal(conn, row["id"], s, lead.source)
@@ -655,7 +677,13 @@ def run(conn, profile: dict | None = None, only: list[str] | None = None, cfg: d
             if t:
                 out.new_people += save_people(conn, profile, row["id"], t["key"], lead.people)
             continue
-        if looked_at_recently(conn, _key(lead.name, lead.website), lim["recheck_after_days"]):
+        if looked_at_recently(conn, pid, _key(lead.name, lead.website), lim["recheck_after_days"]):
+            continue
+        # Wrong group: e.g. a SaaS company in an agency profile is not added at all.
+        why = match.wrong_group(profile, lead.as_company(), lead.source)
+        if why:
+            remember_not_fit(conn, pid, lead, [why], kind="wrong_group")
+            out.wrong_group += 1
             continue
         # 4. First check (country and size may still be unknown).
         lead.signals = [s for s in lead.signals if s.date]
@@ -682,6 +710,11 @@ def run(conn, profile: dict | None = None, only: list[str] | None = None, cfg: d
     for _, lead in candidates[:lim["enrich_per_run"]]:
         enrich(conn, http, profile, lim, lead, searches, out)
         company = lead.as_company()
+        why = match.wrong_group(profile, company, lead.source)   # its own website may say more
+        if why:
+            remember_not_fit(conn, pid, lead, [why], kind="wrong_group")
+            out.wrong_group += 1
+            continue
         t = match.company_type_for(profile, company)
         signals = fresh_signals(profile, lead.signals, today)
         value, problems = match.score(profile, company, [_signal_dict(s) for s in signals], today)
@@ -702,6 +735,9 @@ def run(conn, profile: dict | None = None, only: list[str] | None = None, cfg: d
     if not only:
         check_websites(conn, http, profile, today, out, lim["recheck_after_days"])
 
+    if out.wrong_group:
+        out.log.append(f"- {out.wrong_group} companies belong to another group (e.g. SaaS in an agency "
+                       f"profile) and were not added: see Companies > Skipped: wrong group")
     waiting = max(0, len(candidates) - lim["enrich_per_run"])
     if waiting:
         out.log.append(f"- {waiting} more companies look like a fit; the next runs will look at them")
@@ -722,14 +758,16 @@ class Added:
     run: Run | None = None
 
 
-def waiting_people(conn) -> list[dict]:
-    """People found but not on Today yet, best company score first. Never anyone marked
-    Not a fit, and never anyone at a company that does not fit your profile (score 0)."""
-    return [dict(r) for r in conn.execute(
-        "SELECT p.id, p.name, p.role, c.name AS company, c.score FROM people p "
+def waiting_people(conn, profile_id: str) -> list[dict]:
+    """This profile's queue: people found but not on Today yet, best company score first.
+    Never anyone marked Not a fit, never anyone at a company that does not fit the profile
+    (score 0), and never anyone you contacted or marked Not a fit in ANOTHER profile."""
+    rows = [dict(r) for r in conn.execute(
+        "SELECT p.id, p.name, p.role, c.name AS company, c.website, c.score FROM people p "
         "JOIN companies c ON c.id = p.company_id "
-        "WHERE p.date_added IS NULL AND p.status != 'Skip' AND COALESCE(c.score, 0) > 0 "
-        "ORDER BY c.score DESC, c.date_found DESC, p.id")]
+        "WHERE p.profile_id = ? AND p.date_added IS NULL AND p.status != 'Skip' AND COALESCE(c.score, 0) > 0 "
+        "ORDER BY c.score DESC, c.date_found DESC, p.id", (profile_id,))]
+    return [p for p in rows if not db.contacted_anywhere(conn, p["name"], p["company"], p["website"])]
 
 
 def _put_on_today(conn, people: list[dict], today: str) -> None:
@@ -738,25 +776,28 @@ def _put_on_today(conn, people: list[dict], today: str) -> None:
         db.log_history(conn, p["id"], "Joined Today", on=today)
 
 
-def find_new_people(conn, profile: dict | None = None, limit: int = 20, search: bool = True,
+def find_new_people(conn, profile: dict | None = None, limit: int | None = None, search: bool = True,
                     today=None, **run_options) -> Added:
-    """Add up to `limit` new, unique people to Today, best score first.
-    1. People found earlier and still waiting come first: no searches are spent.
+    """Add up to `limit` (default: the profile's people_per_run) new, unique people to this
+    profile's Today, best score first.
+    1. People found earlier and still waiting in this profile's queue come first: no searches.
     2. Only if that is not enough, the engine runs (free sources; Tavily stops before its
        free limit) and the best of what it found fill the rest.
     It can be pressed any number of times a day; each press adds up to `limit` NEW people.
     A place freed by "Not a fit" is never refilled, because only new people are added."""
     profile = profile or profiles.active()
+    limit = limit or profile.get("people_per_run") or profiles.PEOPLE_PER_RUN
+    pid = profiles.id_of(profile)
     today = today or date.today().isoformat()
-    rescore(conn, profile, today)   # scores follow the active profile
+    rescore(conn, profile, today)   # scores follow this profile
     result = Added()
-    first = waiting_people(conn)[:limit]
+    first = waiting_people(conn, pid)[:limit]
     _put_on_today(conn, first, today)
     result.people, result.from_waiting = first, len(first)
     if len(first) < limit and search:
         result.searched = True
         result.run = run(conn, profile, today=today, **run_options)
-        more = waiting_people(conn)[:limit - len(first)]
+        more = waiting_people(conn, pid)[:limit - len(first)]
         _put_on_today(conn, more, today)
         result.people += more
     return result

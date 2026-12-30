@@ -54,7 +54,7 @@ def test_split_founders_keeps_semicolons_inside_brackets():
 
 def test_confidence_two_sources_agree_is_high(tmp_path):
     conn = db.connect(tmp_path / "t.db")
-    cid = db.upsert_company(conn, "Acme")
+    cid = db.upsert_company(conn, "Acme", profile_id="example")
     db.add_fact(conn, cid, "headcount", "25", "https://acme.com/about")
     assert db.facts_for(conn, cid)[0]["confidence"] == "medium"
     db.add_fact(conn, cid, "headcount", "25", "https://news.example/acme")
@@ -65,7 +65,7 @@ def test_confidence_two_sources_agree_is_high(tmp_path):
 
 def test_request_sent_toggle_and_delete(tmp_path):
     conn = db.connect(tmp_path / "t.db")
-    cid = db.upsert_company(conn, "Acme")
+    cid = db.upsert_company(conn, "Acme", profile_id="example")
     db.add_signal(conn, cid, "hiring", "Hiring Head of Sales", url="https://acme.com/jobs")
     pid, new = db.add_person(conn, cid, "Jane Doe", role="CEO")
     assert new and not db.add_person(conn, cid, "jane doe")[1]  # duplicate (any case) is skipped
@@ -133,7 +133,7 @@ def test_update_columns_drops_review_and_adds_skip_reason(tmp_path):
     conn = db.connect(path)
     conn.execute("ALTER TABLE people DROP COLUMN skip_reason")      # pretend: the Step 1 layout
     conn.execute("ALTER TABLE people ADD COLUMN review TEXT DEFAULT 'pending'")
-    cid = db.upsert_company(conn, "Acme")
+    cid = db.upsert_company(conn, "Acme", profile_id="example")
     conn.execute("INSERT INTO people (company_id, name, review) VALUES (?, 'Old Skip', 'skipped')", (cid,))
     conn.commit(); conn.close()
 

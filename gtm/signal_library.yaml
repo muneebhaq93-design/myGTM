@@ -28,6 +28,18 @@ business_types:
   ecommerce: Ecommerce / online shop
   other: Other
 
+# Words that show what KIND of business a company is, for the wrong-group check (a SaaS
+# company found for an agency profile is not added). These describe business types in general,
+# never one person's ICP. A source that only lists one kind (the YC list = startups, the Clay
+# partner directory = agencies) settles it; otherwise these words in what the company says
+# about itself must clearly point one way. See match.business_type_of.
+business_type_words:
+  startup: [saas, software, platform, api, apis, app, developer tools, devtools, b2b software, startup]
+  agency: [agency, agencies, consultancy, consultancies, consulting firm, studio, solutions partner,
+           done-for-you, services firm]
+  local: [clinic, dentist, dental, salon, restaurant, cafe, plumber, gym, bakery, vet]
+  ecommerce: [online store, online shop, ecommerce, e-commerce, d2c, dtc brand, shopify store]
+
 signals:
   funding:
     name: Raised funding

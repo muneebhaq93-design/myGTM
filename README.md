@@ -17,6 +17,7 @@ Anyone going to market by networking with their ICP (ideal customer profile):
 
 Nothing about one person's ICP is hard-coded. Who you target lives in a profile you edit on the
 **Define ICP** page; the example profile targets GTM agencies and small US SaaS companies.
+Keep several profiles (say, agency owners and SaaS founders): each one is its own workspace.
 
 ## Why it's different
 
@@ -41,13 +42,16 @@ Nothing about one person's ICP is hard-coded. Who you target lives in a profile 
 | **Define ICP** | Sales Navigator-style filters (size, regions, industry, funding stage, raised in the last X months, hiring now, founded year, tech stack, seniority, function). Describe your ICP in plain English and Claude fills the filters; you adjust them |
 | **About me** | Six short fields (what you do, what you want, topics, topics to stay away from, proof, tone); "Fill with Claude" drafts them |
 | **Signal library** | Every signal and source the tool can really fetch, with how fresh it must be and how many points it's worth. Claude suggests which to tick for your ICP |
-| **Find new people** | One button adds up to 20 new decision makers to Today, best score first, and says beforehand whether it may spend Tavily credits |
-| **Today** | The people added today, follow-ups due, and earlier people you haven't contacted yet |
+| **Profiles = workspaces** | Each profile has its own companies, people, signals, scores, finders and Today. A switcher at the top of the sidebar changes profile on every page; **+ New profile** creates an empty workspace. A company that clearly belongs to another group (e.g. SaaS in an agency profile) is not added and goes on a "Skipped: wrong group" list. Nobody you contacted or marked Not a fit in one profile is ever added in another |
+| **All profiles** | A read-only overview: numbers per profile side by side with a total (people, to connect, request sent, connected, in conversation), the shared connection counter, and every follow-up due today, tagged by profile |
+| **Find new people** | One button per profile adds up to its `people_per_run` (default 10) new decision makers to Today, best score first: queued people first (free), new searches only when the queue is empty. It says beforehand whether it may spend Tavily credits, and shows "Added today · Queued · Tavily credits left" |
+| **24-hour connection counter** | "Connections sent in the last 24 hours: 7 / 20 (Agencies 3 · SaaS 4)", across every profile (one LinkedIn account), on a rolling 24 hours. Amber from 15, red at 20 with "Next free slot at…", and a confirm step before marking more. The limit is in `config.yaml` |
+| **Today** | The people added today, follow-ups due, and earlier people you haven't contacted yet, for the chosen profile |
 | **People** | Your permanent list: status, notes, follow-up dates, history and sources for each person |
 | **Companies** | Every company found, with its score, signals, facts and people |
 | **Not a fit** | One click with a reason (wrong size, wrong region...). That person is never suggested again |
 | **Ice breakers** | For one person at a time: gathers public facts (company pages, web search, saved signals), then Claude writes 3-5 ice breakers from your About me angle. Each one cites its source, and plain-code checks drop any line with a number or name that isn't in its fact |
-| **Demo mode** | `python -m gtm demo` opens the dashboard on a made-up dataset |
+| **Demo mode** | `python -m gtm demo` opens the dashboard on a made-up dataset with two profiles (agency owners and SaaS founders) and a few logged connection requests |
 
 ### Screenshots
 
@@ -88,7 +92,9 @@ All taken in demo mode: every company and person is made up.
    The **Setup** page opens first. It checks [Claude Code](https://claude.com/claude-code)
    (needed for "Fill with Claude" and ice breakers) and saves your free keys to `.env`. Tavily is
    recommended; an SEC contact email and a UK Companies House key are optional. Then go to
-   **Define ICP** to say who you want to meet, and press **Find new people** on Today.
+   **Define ICP** to say who you want to meet (**+ New profile**, from a goal preset or a copy of
+   the example), and press **Find new people** on Today. Make a second profile the same way and
+   switch between them with the **Profile** box at the top of the sidebar.
 5. **Start it with a double-click** next time: open the `myGTM` folder and double-click
    `Start My GTM.bat`. It starts the dashboard and opens your browser (if it's already running,
    it just opens the browser). Keep its window open while you use My GTM; close it to stop.
@@ -113,15 +119,16 @@ All taken in demo mode: every company and person is made up.
 
 ## How it works
 
-1. **Profile.** Your ICP profile (`profiles/*.yaml`) says which companies, regions, sizes, titles
-   and signals count.
+1. **Profile.** Each ICP profile (`profiles/*.yaml`) says which companies, regions, sizes, titles,
+   signals and finders count, and is its own workspace: everything saved carries its profile id.
 2. **Discover.** The engine (`gtm/engine.py`) reads the free sources, keeps only companies that
    fit, and never adds the same company twice (same domain or name).
 3. **Enrich and score.** Company pages, job boards and filings add facts and dated signals. Each
    company gets a 0-100 score from its fit and how fresh its signals are.
 4. **People.** It keeps only decision makers by a title from a source, at most 2 per company,
    best title first. It never guesses an email.
-5. **Today.** "Find new people" adds up to 20 of them, and you take it from there.
+5. **Today.** "Find new people" adds up to the profile's `people_per_run` of them, and you take it
+   from there. The 24-hour counter keeps you inside your LinkedIn limit across every profile.
 
 The plain-language guide to every page and rule is in [HOW_IT_WORKS.md](HOW_IT_WORKS.md), and the
 build story is in [BUILD_LOG.md](BUILD_LOG.md). Tests: `python -m pytest -q`. They use fake
@@ -134,7 +141,7 @@ answers only and never touch the internet, your keys, Claude or your real databa
 python -m gtm demo                   # made-up data, opens the dashboard (--build-only: just build it)
 python -m gtm discover               # the engine: find companies, people and fresh signals
 python -m gtm discover --no-search   # the same, spending no Tavily credits
-python -m gtm add-daily              # up to 20 new people join Today (the "Find new people" button)
+python -m gtm add-daily              # new people join the active profile's Today (the "Find new people" button)
 python -m gtm icebreaker "Jane Doe"  # ice breakers for one person (--no-search, --refresh)
 python -m gtm people                 # people, newest first (shows each person's id)
 python -m gtm delete-person 12       # delete a person and everything about them
@@ -149,7 +156,8 @@ python -m gtm rescore                # score every company again with the active
 python -m gtm recheck-hiring         # remove job-ad signals whose job page is gone
 python -m gtm tidy-people            # people who aren't decision makers or over the limit (asks first)
 python -m gtm remove-funds           # remove SEC Form D funds and property companies (asks first)
-python -m gtm profiles               # saved ICP profiles (* = active)
+python -m gtm profiles               # saved ICP profiles (* = active), with people per profile
+python -m gtm split-profile old.yaml --into agency=a.yaml --into saas=s.yaml   # split by type (--yes to do it)
 python -m gtm show-profile           # what the active profile says, and any problems
 python -m gtm use-profile my-file.yaml
 python -m gtm new-profile "SEO for dentists" --goal service_provider

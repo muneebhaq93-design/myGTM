@@ -15,6 +15,7 @@ from pathlib import Path
 
 BACKUP_NAME = "pipeline-backup-before-my-gtm.db"
 TYPES_BACKUP_NAME = "pipeline-backup-before-profile-types.db"
+PROFILES_BACKUP_NAME = "pipeline-backup-before-profiles.db"
 
 
 def needs_migration(conn) -> bool:
@@ -59,8 +60,64 @@ def update_columns(conn, path=None) -> None:
         conn.execute("ALTER TABLE companies ADD COLUMN boards_checked_on TEXT")
     if "researched_on" not in [r[1] for r in conn.execute("PRAGMA table_info(people)")]:
         conn.execute("ALTER TABLE people ADD COLUMN researched_on TEXT")
+    if "request_sent_at" not in [r[1] for r in conn.execute("PRAGMA table_info(people)")]:
+        conn.execute("ALTER TABLE people ADD COLUMN request_sent_at TEXT")   # times are never guessed
     if "site_checked_on" not in [r[1] for r in conn.execute("PRAGMA table_info(companies)")]:
         conn.execute("ALTER TABLE companies ADD COLUMN site_checked_on TEXT")
+    conn.commit()
+    add_profile_ids(conn, path)
+
+
+def _backup(conn, path, name: str) -> None:
+    """A full copy next to the database, the first time only (never for a test's in-memory one)."""
+    if path and str(path) != ":memory:":
+        backup = Path(path).with_name(name)
+        if not backup.exists():
+            dest = sqlite3.connect(backup)
+            conn.backup(dest)
+            dest.close()
+            print(f"My GTM: saved a backup to {backup}")
+
+
+def add_profile_ids(conn, path=None, profile_id: str | None = None) -> None:
+    """Separate workspaces per profile: give companies, people, signals and looked_at a
+    profile_id. Everything already saved goes to the ACTIVE profile (so nothing changes on
+    screen); splitting it into several profiles is a separate, later step.
+
+    SQLite cannot change a UNIQUE rule in place, so the companies table is rebuilt: a new
+    table with the new rules, every row copied, the old one dropped, the new one renamed.
+    The other tables point at companies by name, so they keep working."""
+    from . import db, profiles
+    company_cols = [r[1] for r in conn.execute("PRAGMA table_info(companies)")]
+    if "profile_id" not in company_cols:
+        _backup(conn, path, PROFILES_BACKUP_NAME)
+        pid = profile_id or profiles.active_id()
+        conn.commit()
+        conn.execute("PRAGMA foreign_keys = OFF")   # so dropping the old table removes nobody
+        new_table = db.COMPANIES_TABLE.replace("CREATE TABLE IF NOT EXISTS companies (",
+                                               "CREATE TABLE companies_new (")
+        conn.execute(new_table)
+        conn.execute(f"INSERT INTO companies_new (profile_id, {', '.join(company_cols)}) "
+                     f"SELECT ?, {', '.join(company_cols)} FROM companies", (pid,))
+        conn.execute("DROP TABLE companies")
+        conn.execute("ALTER TABLE companies_new RENAME TO companies")
+        for table in ("people", "signals"):
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN profile_id TEXT NOT NULL DEFAULT ''")
+            conn.execute(f"UPDATE {table} SET profile_id = (SELECT profile_id FROM companies c "
+                         f"WHERE c.id = {table}.company_id)")
+        # looked_at: a short memory of companies that did not fit; now one per profile.
+        conn.execute("ALTER TABLE looked_at RENAME TO looked_at_old")
+        conn.execute(db.LOOKED_AT_TABLE)
+        conn.execute("INSERT OR IGNORE INTO looked_at (profile_id, key, name, reason, checked_on) "
+                     "SELECT ?, key, name, reason, checked_on FROM looked_at_old", (pid,))
+        conn.execute("DROP TABLE looked_at_old")
+        conn.commit()
+        conn.execute("PRAGMA foreign_keys = ON")
+        print(f"My GTM: every company, person and signal now belongs to the profile '{pid}'")
+    for sql in ("CREATE INDEX IF NOT EXISTS companies_profile ON companies(profile_id)",
+                "CREATE INDEX IF NOT EXISTS people_profile ON people(profile_id)",
+                "CREATE INDEX IF NOT EXISTS signals_profile ON signals(profile_id)"):
+        conn.execute(sql)
     conn.commit()
 
 
@@ -82,6 +139,9 @@ def run(conn, path) -> None:
     old_founders = rows("SELECT * FROM founders ORDER BY id")
     old_activities = rows("SELECT * FROM activities ORDER BY id")
 
+    from . import profiles
+    pid = profiles.active_id()   # the old data goes to the active profile
+
     # 3. Remove the old tables and create the new ones.
     conn.executescript("""
         DROP TABLE IF EXISTS activities; DROP TABLE IF EXISTS founders;
@@ -95,7 +155,7 @@ def run(conn, path) -> None:
         sigs = [s for s in old_signals if s["company_id"] == c["id"]]
         first = sigs[0] if sigs else {}
         remote = c.get("remote_fit") or ""
-        new_id = importer.save_company(conn, {
+        new_id = importer.save_company(conn, profile_id=pid, rec={
             "name": c["name"], "website": c["website"], "hq": c["hq"],
             "team_size": c["team_size"], "what_they_do": c["what_they_do"],
             "signal": first.get("title"), "source": first.get("url"),

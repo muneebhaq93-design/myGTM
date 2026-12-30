@@ -100,14 +100,14 @@ def test_form_d_keeps_only_operating_companies(name, industry, fund, kept):
 
 def test_saved_funds_and_property_companies_can_be_found(tmp_path):
     conn = db.connect(tmp_path / "t.db")
-    ok = db.upsert_company(conn, "Acme Software Inc.", what_they_do="Industry (SEC Form D): Other Technology")
-    bad = db.upsert_company(conn, "Elm Properties LLC", what_they_do="Industry (SEC Form D): Other Real Estate")
+    ok = db.upsert_company(conn, "Acme Software Inc.", profile_id="example", what_they_do="Industry (SEC Form D): Other Technology")
+    bad = db.upsert_company(conn, "Elm Properties LLC", profile_id="example", what_they_do="Industry (SEC Form D): Other Real Estate")
     db.add_person(conn, bad, "Jo Bloggs", role="CEO")
-    found = engine.non_operating_companies(conn)
+    found = engine.non_operating_companies(conn, "example")
     assert [(c["name"], c["people"]) for c in found] == [("Elm Properties LLC", 1)]
     db.delete_company(conn, bad)
     assert conn.execute("SELECT COUNT(*) FROM people").fetchone()[0] == 0          # people go with it
-    assert engine.non_operating_companies(conn) == [] and ok
+    assert engine.non_operating_companies(conn, "example") == [] and ok
 
 
 # ---- Setup -------------------------------------------------------------------------------------
@@ -137,7 +137,9 @@ def test_claude_check_says_installed_and_signed_in(monkeypatch):
     assert state == "ok" and "signed in" in message and "secret" not in message    # never shows your email
 
 
-def test_setup_page_saves_keys_and_tests_them(monkeypatch):
+def test_setup_page_saves_keys_and_tests_them(monkeypatch, tmp_path):
+    real = db.connect
+    monkeypatch.setattr(db, "connect", lambda p=tmp_path / "t.db": real(p))   # the Test button opens one
     monkeypatch.setattr(keys, "check_claude", lambda: ("missing", "not installed"))
     monkeypatch.setattr(keys, "check_all", lambda conn=None: [("Tavily", "ok", "52 of 1000"), ("SEC contact email", "missing", "add")])
     at = AppTest.from_file(str(ROOT / "views" / "setup.py"), default_timeout=30).run()
@@ -159,6 +161,16 @@ def test_setup_page_saves_keys_and_tests_them(monkeypatch):
 
 
 # ---- Tests can never wait on the outside world -------------------------------------------------
+
+def test_the_real_database_can_never_be_opened_by_a_test(tmp_path):
+    """The guard in conftest.py: the default database, or its path given by hand, stops at once."""
+    from conftest import RealDatabaseBlocked
+    with pytest.raises(RealDatabaseBlocked):
+        db.connect()
+    with pytest.raises(RealDatabaseBlocked):
+        db.connect(ROOT / "data" / "pipeline.db")
+    db.connect(tmp_path / "t.db").close()          # a temp database still works
+
 
 def test_programs_and_outside_connections_fail_at_once():
     import socket

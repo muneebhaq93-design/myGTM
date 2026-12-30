@@ -13,8 +13,8 @@ TODAY = "2026-12-24"
 
 
 def setup_waiting(conn, n_good=25):
-    good = db.upsert_company(conn, "Good Co", company_type="agency", country="UK", headcount="12")
-    bad = db.upsert_company(conn, "Wrong Co", company_type="agency", country="Brazil")
+    good = db.upsert_company(conn, "Good Co", profile_id="example", company_type="agency", country="UK", headcount="12")
+    bad = db.upsert_company(conn, "Wrong Co", profile_id="example", company_type="agency", country="Brazil")
     for i in range(n_good):
         db.add_person(conn, good, f"Person {i}", role="Founder", person_type="agency", date_added=None)
     db.add_person(conn, bad, "Elsewhere Person", role="Founder", person_type="agency", date_added=None)
@@ -28,13 +28,14 @@ def test_waiting_people_come_first_and_no_search_is_spent(tmp_path, monkeypatch)
     setup_waiting(conn)
     monkeypatch.setattr(engine, "run", lambda *a, **k: pytest.fail("should not search when enough are waiting"))
     result = engine.find_new_people(conn, profiles.load("example.yaml"), today=TODAY)
-    assert len(result.people) == 20 and result.from_waiting == 20 and not result.searched
+    # One press adds the profile's people_per_run (10 by default).
+    assert len(result.people) == 10 and result.from_waiting == 10 and not result.searched
     on_today = [r[0] for r in conn.execute("SELECT name FROM people WHERE date_added = ?", (TODAY,))]
-    assert len(on_today) == 20 and "Skipped Person" not in on_today and "Elsewhere Person" not in on_today
-    # Pressing again adds the next ones (any number of presses a day); the rest only.
-    again = engine.find_new_people(conn, profiles.load("example.yaml"),
-                                   search=False, today=TODAY)
-    assert len(again.people) == 5
+    assert len(on_today) == 10 and "Skipped Person" not in on_today and "Elsewhere Person" not in on_today
+    # Pressing again adds the next ones (any number of presses a day); then the rest only.
+    again = engine.find_new_people(conn, profiles.load("example.yaml"), search=False, today=TODAY)
+    last = engine.find_new_people(conn, profiles.load("example.yaml"), search=False, today=TODAY)
+    assert len(again.people) == 10 and len(last.people) == 5
 
 
 def test_search_runs_only_when_not_enough_are_waiting(tmp_path, monkeypatch):
@@ -133,11 +134,23 @@ def test_define_icp_page_fill_adjust_save(temp_profiles, monkeypatch):
     assert profiles.active_file(temp_profiles) == "seo-for-dentists.yaml"
 
 
-def test_define_icp_edits_the_shipped_example_without_breaking_it(temp_profiles):
+def test_new_profile_from_the_example_template_is_a_new_workspace(temp_profiles):
+    """The shipped example is only a template: "+ New profile" can start from a copy of it, and
+    saving makes a NEW profile (its own file and id); the example itself never changes."""
     shutil.copy(ROOT / "profiles" / "example.yaml", temp_profiles)
+    before = (temp_profiles / "example.yaml").read_text(encoding="utf-8")
     at = AppTest.from_file(str(ROOT / "views" / "define_icp.py"), default_timeout=30).run()
-    assert not at.exception and not at.warning                    # it loads with no problems
+    assert not at.exception
+    assert "example.yaml" not in at.selectbox[0].options               # not offered as a profile to edit
+    start = next(s for s in at.selectbox if s.label == "Start from")
+    start.set_value("template").run()
+    next(t for t in at.text_input if t.label == "Profile name").set_value("My agencies").run()
+    assert not at.warning                                               # the copy has no problems
     next(b for b in at.button if b.label == "Save").click().run()
-    again = profiles.load("example.yaml", temp_profiles)
-    original = profiles.load("example.yaml")
-    assert again["company_types"] == original["company_types"] and again["signals"] == original["signals"]
+    assert not at.exception
+    saved = profiles.load("my-agencies.yaml", temp_profiles)
+    original = profiles.load("example.yaml", temp_profiles)
+    assert saved["id"] == "my-agencies" and saved["company_types"] == original["company_types"]
+    assert saved["signals"] == original["signals"] and saved["sources"] == original["sources"]
+    assert (temp_profiles / "example.yaml").read_text(encoding="utf-8") == before
+    assert profiles.active_file(temp_profiles) == "my-agencies.yaml"

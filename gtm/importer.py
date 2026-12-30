@@ -41,8 +41,8 @@ def guess_company_type(what_they_do: str) -> str:
     return profiles.guess_company_type(profiles.active(), what_they_do)
 
 
-def save_company(conn, rec: dict) -> int:
-    """Save a company from a dict with keys like the seed CSV:
+def save_company(conn, rec: dict, profile_id: str) -> int:
+    """Save a company into one profile's workspace, from a dict with keys like the seed CSV:
     name, website, hq, team_size, what_they_do, signal, source, engagement_angles,
     remote_fit, notes, brief, company_type. Returns the company id."""
     source = rec.get("source") or ""
@@ -58,7 +58,7 @@ def save_company(conn, rec: dict) -> int:
              f"Remote fit (from the job-hunt version): {remote}" if remote else None]
 
     cid = db.upsert_company(
-        conn, rec["name"],
+        conn, rec["name"], profile_id=profile_id,
         website=rec.get("website"),
         company_type=company_type,
         country=country_from_hq(rec.get("hq")),

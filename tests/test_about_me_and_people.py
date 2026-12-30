@@ -26,7 +26,7 @@ def seo_writer():
 
 
 def clinic(conn):
-    cid = db.upsert_company(conn, "Smile Dental", website="https://smile.example", company_type="dental_clinic")
+    cid = db.upsert_company(conn, "Smile Dental", profile_id="example", website="https://smile.example", company_type="dental_clinic")
     pid, _ = db.add_person(conn, cid, "Priya Shah", role="Practice Owner", person_type="dental_clinic")
     conn.execute("INSERT INTO research (company_id, person_id, kind, title, detail, url, source, found_on) VALUES "
                  "(?, ?, 'post', 'Priya Shah | We now have 200 Google reviews', 'Thank you to every patient who left "
@@ -126,7 +126,7 @@ TEAM = [Person("Lena Fischer", "Partner & General Manager", "https://f.example/a
 
 def test_only_real_decision_makers_best_title_first_two_per_company(tmp_path):
     conn = db.connect(tmp_path / "t.db")
-    cid = db.upsert_company(conn, "Larkspur Studio", company_type="agency")
+    cid = db.upsert_company(conn, "Larkspur Studio", profile_id="example", company_type="agency")
     assert engine.save_people(conn, owner_rule(), cid, "agency", TEAM) == 2
     kept = [r[0] for r in conn.execute("SELECT name FROM people ORDER BY id")]
     assert kept == ["Tobias Wren", "Nadia Okafor"]                       # best titles; partners never
@@ -135,7 +135,7 @@ def test_only_real_decision_makers_best_title_first_two_per_company(tmp_path):
 
 def test_tidy_people_shows_first_and_protects_people_you_worked_with(tmp_path):
     conn = db.connect(tmp_path / "t.db")
-    cid = db.upsert_company(conn, "Larkspur Studio", company_type="agency")
+    cid = db.upsert_company(conn, "Larkspur Studio", profile_id="example", company_type="agency")
     ids = {}
     for name, role in [("Tobias Wren", "Founder & CEO"), ("Nadia Okafor", "Co-founder & Head of GTM"),
                        ("Nadia Okafor Co", "founder & Head of GTM"), ("Hugo Strand", "Partner"),

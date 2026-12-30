@@ -27,6 +27,14 @@ NAVY = "#1E3A8A"
 TEXT = "#1E293B"
 MUTED = "#64748B"
 STRIPE = "#F3F7FC"   # alternate table rows
+RED = "#DC2626"
+
+# The 24-hour connection counter on Today: level -> (text and edge colour, background).
+COUNTER_COLOURS = {
+    "normal": ("#0F766E", "#ECFBF8"),   # teal: plenty of room
+    "amber": ("#B45309", "#FFF8EB"),    # getting close to the limit
+    "red": ("#B91C1C", "#FEE2E2"),      # limit reached
+}
 
 # Stat card colours: name -> (edge colour, soft tint behind the card)
 CARD_COLOURS = {
@@ -113,6 +121,16 @@ html, body, .stApp, .stApp p, .stApp li, .stApp label, .stApp input, .stApp text
 .gtm-stat-value {{ font-size: 2.2rem; font-weight: 800; line-height: 1.2; }}
 .gtm-stat-hint {{ color: {MUTED}; font-size: 0.8rem; margin-top: 0.15rem; }}
 
+/* ---------- The 24-hour connection counter (Today) ---------- */
+.gtm-counter {{ border-radius: 12px; border-left: 6px solid; padding: 0.8rem 1.2rem; font-weight: 600; }}
+.gtm-counter-normal {{ color: {COUNTER_COLOURS["normal"][0]}; background: {COUNTER_COLOURS["normal"][1]};
+                         border-color: {COUNTER_COLOURS["normal"][0]}; }}
+.gtm-counter-amber {{ color: {COUNTER_COLOURS["amber"][0]}; background: {COUNTER_COLOURS["amber"][1]};
+                         border-color: {COUNTER_COLOURS["amber"][0]}; }}
+.gtm-counter-red {{ color: {COUNTER_COLOURS["red"][0]}; background: {COUNTER_COLOURS["red"][1]};
+                         border-color: {COUNTER_COLOURS["red"][0]}; }}
+
+
 /* ---------- Badges (type, status, confidence) ---------- */
 .gtm-badge {{ display: inline-block; padding: 0.15rem 0.65rem; border-radius: 999px;
               font-size: 0.75rem; font-weight: 600; white-space: nowrap; }}
@@ -195,6 +213,11 @@ def text(html_text: str, *styles: str) -> str:
     """Wrap HTML in the text styles above: text("Found today", "muted") -> a grey span."""
     classes = " ".join(f"gtm-{s}" for s in styles)
     return f'<span class="{classes}">{html_text}</span>'
+
+
+def counter_banner(html_text: str, level: str) -> None:
+    """The connection counter as a coloured band: level 'normal', 'amber' or 'red'."""
+    st.markdown(f'<div class="gtm-counter gtm-counter-{level}">{html_text}</div>', unsafe_allow_html=True)
 
 
 def status_badge(status: str | None) -> str:

@@ -2,6 +2,8 @@
 
 Every function returns plain dicts, with the person's company name, country and
 type joined in, so a page can show a row without asking the database again.
+
+Every list is for ONE profile (profile_id): a profile only ever sees its own workspace.
 """
 from datetime import date
 
@@ -16,59 +18,61 @@ def _today(today: str | None) -> str:
     return today or date.today().isoformat()
 
 
-def _rows(conn, where: str, params=(), order: str = "c.score DESC, p.id") -> list[dict]:
-    sql = f"{_PERSON_SQL} WHERE {where} ORDER BY {order}"
-    return [dict(r) for r in conn.execute(sql, params)]
+def _rows(conn, profile_id: str, where: str, params=(), order: str = "c.score DESC, p.id") -> list[dict]:
+    sql = f"{_PERSON_SQL} WHERE p.profile_id = ? AND {where} ORDER BY {order}"
+    return [dict(r) for r in conn.execute(sql, (profile_id, *params))]
 
 
-def todays_people(conn, today: str | None = None) -> list[dict]:
-    """People who joined the list today (the daily 20), minus anyone marked Not a fit."""
-    return _rows(conn, "p.date_added = ? AND p.status != 'Skip'", (_today(today),))
+def todays_people(conn, profile_id: str, today: str | None = None) -> list[dict]:
+    """People who joined the list today, minus anyone marked Not a fit."""
+    return _rows(conn, profile_id, "p.date_added = ? AND p.status != 'Skip'", (_today(today),))
 
 
-def follow_ups_due(conn, today: str | None = None) -> list[dict]:
+def follow_ups_due(conn, profile_id: str, today: str | None = None) -> list[dict]:
     """Anyone whose follow-up date is today or earlier (not skipped), oldest first."""
-    return _rows(conn, "p.status != 'Skip' "
-                       "AND p.next_follow_up IS NOT NULL AND p.next_follow_up <= ?",
+    return _rows(conn, profile_id, "p.status != 'Skip' "
+                                   "AND p.next_follow_up IS NOT NULL AND p.next_follow_up <= ?",
                  (_today(today),), order="p.next_follow_up, p.id")
 
 
-def earlier_not_sent(conn, today: str | None = None) -> list[dict]:
+def earlier_not_sent(conn, profile_id: str, today: str | None = None) -> list[dict]:
     """People from earlier days you have not sent a request to yet, newest day first.
     So nobody drops off the radar if you did not finish a day's list.
     Anyone you changed TODAY (request sent, status, follow-up) stays in the list until
     tomorrow, so a row never vanishes while you are working on it and you can undo."""
     t = _today(today)
     changed_today = "EXISTS (SELECT 1 FROM history h WHERE h.person_id = p.id AND h.happened_on = ?)"
-    return _rows(conn, "p.date_added < ? AND p.status != 'Skip' "
+    return _rows(conn, profile_id, "p.date_added < ? AND p.status != 'Skip' "
                        f"AND ((p.request_sent = 0 AND p.status = 'To connect') OR {changed_today})",
                  (t, t), order="p.date_added DESC, c.score DESC, p.id")
 
 
-def today_stats(conn, today: str | None = None) -> dict:
-    """The numbers for the stat cards on the Today page."""
-    one = lambda sql, *params: conn.execute(sql, params).fetchone()[0]
+def today_stats(conn, profile_id: str, today: str | None = None) -> dict:
+    """The numbers for the stat cards on the Today page (this profile only)."""
+    one = lambda where, *params: conn.execute(f"SELECT COUNT(*) FROM people WHERE profile_id = ? AND {where}",
+                                              (profile_id, *params)).fetchone()[0]
     t = _today(today)
     return {
-        "added_today": one("SELECT COUNT(*) FROM people WHERE date_added = ? AND status != 'Skip'", t),
-        "total": one("SELECT COUNT(*) FROM people WHERE status != 'Skip'"),
-        "requests_sent": one("SELECT COUNT(*) FROM people WHERE request_sent = 1"),
-        "waiting": one("SELECT COUNT(*) FROM people WHERE status = 'Request sent'"),
-        "in_conversation": one("SELECT COUNT(*) FROM people WHERE status = 'In conversation'"),
+        "added_today": one("date_added = ? AND status != 'Skip'", t),
+        "total": one("status != 'Skip'"),
+        "requests_sent": one("request_sent = 1"),
+        "waiting": one("status = 'Request sent'"),
+        "in_conversation": one("status = 'In conversation'"),
     }
 
 
-def low_signals_by_company(conn) -> dict[int, list[dict]]:
+def low_signals_by_company(conn, profile_id: str) -> dict[int, list[dict]]:
     """Low-confidence signals, grouped by company id, so cards can show them with the reason."""
     groups: dict[int, list[dict]] = {}
-    for r in conn.execute("SELECT * FROM signals WHERE confidence = 'low' ORDER BY id"):
+    for r in conn.execute("SELECT * FROM signals WHERE profile_id = ? AND confidence = 'low' ORDER BY id",
+                          (profile_id,)):
         groups.setdefault(r["company_id"], []).append(dict(r))
     return groups
 
 
-def all_people(conn) -> list[dict]:
-    """Everyone, newest first (People page). Filtering happens on the page."""
-    return _rows(conn, "1 = 1", order="COALESCE(p.date_added, '') DESC, p.id DESC")
+def all_people(conn, profile_id: str) -> list[dict]:
+    """Everyone in this profile, newest first (People page). Filtering happens on the page."""
+    return _rows(conn, profile_id, "1 = 1", order="COALESCE(p.date_added, '') DESC, p.id DESC")
 
 
 def history(conn, person_id: int) -> list[dict]:
@@ -84,15 +88,16 @@ def company_signals(conn, company_id: int) -> list[dict]:
         (company_id,))]
 
 
-def all_companies(conn) -> list[dict]:
-    """Every company with how many people and signals it has, and its top signal as one line.
-    Best score first, then newest found."""
+def all_companies(conn, profile_id: str) -> list[dict]:
+    """Every company in this profile with how many people and signals it has, and its top
+    signal as one line. Best score first, then newest found."""
     from .db import top_signal, why_now_text   # small helpers that live in db.py
     companies = [dict(r) for r in conn.execute(
         "SELECT c.*, "
         "(SELECT COUNT(*) FROM people p WHERE p.company_id = c.id AND p.status != 'Skip') AS people_count, "
         "(SELECT COUNT(*) FROM signals s WHERE s.company_id = c.id) AS signal_count "
-        "FROM companies c ORDER BY COALESCE(c.score, -1) DESC, COALESCE(c.date_found, '') DESC, c.name")]
+        "FROM companies c WHERE c.profile_id = ? "
+        "ORDER BY COALESCE(c.score, -1) DESC, COALESCE(c.date_found, '') DESC, c.name", (profile_id,))]
     for c in companies:
         sigs = conn.execute("SELECT * FROM signals WHERE company_id = ?", (c["id"],)).fetchall()
         c["top_signal"] = why_now_text(top_signal(sigs))
@@ -100,5 +105,46 @@ def all_companies(conn) -> list[dict]:
 
 
 def company_people(conn, company_id: int) -> list[dict]:
-    """The people at one company (skipped ones last)."""
-    return _rows(conn, "p.company_id = ?", (company_id,), order="p.status = 'Skip', p.id")
+    """The people at one company (skipped ones last). A company belongs to one profile."""
+    return [dict(r) for r in conn.execute(f"{_PERSON_SQL} WHERE p.company_id = ? ORDER BY p.status = 'Skip', p.id",
+                                          (company_id,))]
+
+
+def wrong_group(conn, profile_id: str, limit: int = 50) -> list[dict]:
+    """The short "Skipped: wrong group" list: companies the engine found for this profile but
+    did not add because they clearly belong to another group, newest first, with the reason."""
+    return [dict(r) for r in conn.execute(
+        "SELECT name, reason, checked_on FROM looked_at WHERE profile_id = ? AND kind = 'wrong_group' "
+        "ORDER BY checked_on DESC, name LIMIT ?", (profile_id, limit))]
+
+
+# ---- The "All profiles" page: read-only, across every workspace -----------------------------
+
+# The numbers per profile, in the order the page shows them: label -> how it is counted.
+OVERVIEW_NUMBERS = {
+    "People": "status != 'Skip' AND date_added IS NOT NULL",      # on your list (not queued, not Not a fit)
+    "To connect": "status = 'To connect' AND date_added IS NOT NULL",
+    "Request sent": "status != 'Skip' AND request_sent = 1",
+    "Connected": "status = 'Connected'",
+    "In conversation": "status = 'In conversation'",
+}
+
+
+def profile_numbers(conn, profile_ids: list[str]) -> dict[str, dict[str, int]]:
+    """{number label: {profile id: count, ..., "total": count}} for the given profiles. The
+    total is the sum of the profiles shown (so it always adds up on the page)."""
+    out = {}
+    for label, where in OVERVIEW_NUMBERS.items():
+        counts = dict(conn.execute(f"SELECT profile_id, COUNT(*) FROM people WHERE {where} GROUP BY profile_id"
+                                   ).fetchall())
+        row = {pid: counts.get(pid, 0) for pid in profile_ids}
+        row["total"] = sum(row.values())
+        out[label] = row
+    return out
+
+
+def follow_ups_due_everywhere(conn, today: str | None = None) -> list[dict]:
+    """Follow-ups due today (or overdue) in EVERY profile, oldest first, each with its profile_id."""
+    return [dict(r) for r in conn.execute(
+        f"{_PERSON_SQL} WHERE p.status != 'Skip' AND p.next_follow_up IS NOT NULL AND p.next_follow_up <= ? "
+        "ORDER BY p.next_follow_up, p.profile_id, p.id", (_today(today),))]

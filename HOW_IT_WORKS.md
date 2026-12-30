@@ -8,8 +8,10 @@ My GTM is a free table for going to market as one person, by growing your Linked
 with your ICP (the people you most want to meet). A job seeker, a freelancer or a writer each
 describe their own ICP in a profile (see "Your ICP profile" below); the example that comes
 with it targets agency owners and small US SaaS founders. It finds companies first, then the
-people behind them. Up to 20 new people at a time join your Today list, best first. There is
-no approval step. You send connection requests yourself, by hand, on LinkedIn. The tool never visits LinkedIn; it only finds, reminds and suggests.
+people behind them. Each press of **Find new people** adds a few new people (10 by default) to
+your Today list, best first. You can keep several profiles (for example one for agency owners
+and one for SaaS founders): each is its own **workspace** with its own companies, people and
+Today. There is no approval step. You send connection requests yourself, by hand, on LinkedIn. The tool never visits LinkedIn; it only finds, reminds and suggests.
 
 ## Trying it with made-up data (demo mode)
 
@@ -18,7 +20,9 @@ python -m gtm demo
 ```
 
 This builds a small, invented dataset (25 companies, about 30 people, signals and two people with
-ice breakers) and opens the dashboard on it. A note in the menu says **Demo mode**. Nothing in
+ice breakers) and opens the dashboard on it. It has **two profiles** to switch between in the
+sidebar, "Demo: agency owners" and "Demo: SaaS founders", and five connection requests sent in
+the last few hours, so the 24-hour counter has something to count. A note in the menu says **Demo mode**. Nothing in
 it is real: the websites end in `example.com`, the names are obviously fake, nobody has an email or
 LinkedIn link. It never opens your real database, your own profiles or your keys: it uses its own
 folder, `data/demo/run/`, which is rebuilt from scratch every time. "Find new people" only adds
@@ -39,8 +43,9 @@ browser after a few seconds. If My GTM is already running, it just opens the bro
 black window open while you use My GTM; closing it stops My GTM.
 
 Your browser opens on the **Today** page. The very first time it opens on **Setup**, then
-**Define ICP**, so you can get ready and say who you want to meet. The menu on the left
-switches pages. The menu also shows "Map data © OpenStreetMap contributors", because some
+**Define ICP**, so you can get ready and say who you want to meet. The left side starts with
+the **Profile** switcher (see "Profiles are separate workspaces" below), then the menu: All
+profiles, Today, People, Companies, Define ICP and Setup. The menu also shows "Map data © OpenStreetMap contributors", because some
 companies come from the free OpenStreetMap map.
 
 ## Setup
@@ -76,17 +81,85 @@ When no ICP profile exists yet, a **Go to Define ICP** button takes you to the n
   Medium = one source says it. Low = we worked it out ourselves, or the source looks off
   (for example its date does not match).
 
+## Profiles are separate workspaces
+
+A **profile** says who you want to meet (see "Your ICP profile" below). Each profile is also
+its own **workspace**: its own companies, people, signals, scores, queue and Today page. A
+profile never sees another profile's companies or people. The same company can be in two
+profiles, as two separate entries.
+
+- **Switch** with the **Profile** box at the top of the sidebar, on every page. It saves your
+  choice (in `profiles/active.txt`), and Today, People, Companies and Define ICP then show only
+  that profile.
+- **Create** one on Define ICP with **＋ New profile**: start from a goal preset or from a copy
+  of the example profile. Saving gives it a new, empty workspace.
+- **Each profile has its own engine settings**: its own **finders** (the free sources it may
+  search; one that is not ticked never runs for it), its own **signals** with how fresh they must
+  be, its own filters, and **people per press** of Find new people (`people_per_run`, default 10).
+- **Wrong group.** When a company found for a profile is clearly another kind of business (for
+  example a SaaS company in an agency profile), it is not added. Plain rules decide "clearly":
+  a finder that only lists one kind (the YC list only has startups, the Clay partner directory
+  only agencies), or the words the company uses about itself pointing clearly one way ("a SaaS
+  platform for agencies" is SaaS; "an agency that builds SaaS" is not clear, so the normal
+  filters decide). These go on a short **Skipped: wrong group** list on the Companies page, with
+  the reason. A profile with an "Other" business type takes any kind.
+- **Shared by every profile:** your Tavily credits (one account), the **24-hour connection
+  counter** (one LinkedIn account) and **never contacting anyone twice**: someone you sent a
+  request to, or marked Not a fit, in one profile is never added or queued in another.
+- **Splitting a profile** into two (by company type): `python -m gtm split-profile old.yaml
+  --into agency=agencies.yaml --into saas=saas.yaml` shows where every company would go and
+  changes nothing; add `--yes` to do it (a backup is saved first). Each company moves with its
+  people and signals; every status, date and Not a fit stays exactly as it was. Companies it
+  cannot sort clearly go on the **Check these** list on the People page, where you pick.
+- **Archiving** a profile (`archived: true` in its file) keeps it and its data, but takes it out
+  of the switcher. The example profile (`profiles/example.yaml`) is only a template for
+  ＋ New profile, never a workspace of its own.
+
+## All profiles
+
+The first page in the menu: one read-only look across every profile. Nothing can be changed
+here, and there is no Find new people button (switch profile and use its Today for that).
+
+- **Numbers per profile**, side by side, with a total: people on your list, to connect, request
+  sent (all time), connected and in conversation.
+- **The 24-hour connection counter** (below).
+- **Follow-ups due today**, from every profile in one list, each tagged with its profile
+  (overdue ones say so), with a LinkedIn link.
+
+## The 24-hour connection counter
+
+LinkedIn limits connection requests per account, and you have one account, so My GTM counts the
+requests you mark as sent in **every** profile, over a **rolling 24 hours**: a request sent at
+14:05 yesterday stops counting at 14:05 today (not at midnight). It sits at the top of every
+Today page and on All profiles:
+
+> Connections sent in the last 24 hours: 7 / 20 (Agencies 3 · SaaS 4)
+
+- The colour is normal under 15, **amber** from 15 to 19 and **red** at 20. At 20 it also says
+  **Limit reached. Next free slot at 14:05** (when the oldest request turns 24 hours old), and
+  switching on Request sent asks you to confirm first.
+- The exact time is saved when you switch **Sent** on (stored in UTC, shown in your computer's
+  time). Switching it off removes it, so an undo never counts.
+- **Sent in the last 24 hours** (fold-out) lists each person, their company, profile and time.
+- Requests marked before the counter existed have no time recorded. They are not counted, and
+  their times are never guessed; the fold-out says how many there are.
+- The limit (20) and the amber point (15) are in `config.yaml` under `connections:`. The names
+  in brackets are each profile's **Short name** (Define ICP), or its full name.
+
 ## Today
 
-The page you will use every day.
+The page you will use every day, for the profile chosen in the sidebar (its name is in the
+title). The connection counter is at the top.
 
-**Find new people** (the blue button at the top): each press adds up to **20 new people**,
-best score first. People the engine already found come first, which costs nothing. Only when
-fewer than 20 are waiting does it search the free sources for more (that can take a few
-minutes). Next to the button you see how many are waiting and how many free Tavily searches
-are left this month; afterwards it says how many Tavily credits that press used. Press it as
-often as you like. Marking someone "Not a fit" never brings in a replacement: only new people
-are ever added.
+**Find new people** (the blue button): each press adds up to the profile's **people per
+press** (10 by default) new people to this profile, best score first. People already queued
+for this profile come first, which costs nothing; only when its queue is empty does it search
+the free sources (that can take a few minutes). It never repeats anyone already shown in this
+profile, and never adds anyone you contacted or marked Not a fit in any profile. Under the
+button one line says **Added today: X · Queued: Y · Tavily credits left: Z**, and a note says
+before you press whether it may spend Tavily credits; afterwards it says how many that press
+used. Press it as often as you like, two or three times in a row too. Marking someone "Not a
+fit" never brings in a replacement: only new people are ever added.
 
 1. **The numbers at the top**: people added today, everyone on your list, requests you have
    sent, people who have not accepted yet (Waiting for reply), and people you are talking to.
@@ -102,8 +175,9 @@ Each person is a card with:
 - a red **⚠ Low confidence** line if one of the company's signals looks doubtful, with the reason
   (for example "date mismatch" or "source not reachable")
 - **LinkedIn**: opens their profile if you pasted it, otherwise a Google search for it
-- **Sent**: turn it on after you send the request on LinkedIn. It saves today's date and moves
-  them to "Request sent". Turn it off again to undo.
+- **Sent**: turn it on after you send the request on LinkedIn. It saves today's date and the
+  exact time (for the 24-hour counter) and moves them to "Request sent". Turn it off again to
+  undo. At the 24-hour limit it asks you to confirm first.
 - **Status**: change it as things move along
 - **Follow up**: pick a date and they will appear under "Follow-ups due" on that day. To remove
   the date, click the small **×** inside the date box. The Sent switch never sets or removes
@@ -121,7 +195,11 @@ always undo.
 
 ## People
 
-Everyone on your list, newest first, with the person's name in the first column.
+Everyone on this profile's list, newest first, with the person's name in the first column.
+
+- **Check these** (only when there are any): companies a profile split could not sort clearly,
+  with their people and why. Pick a profile and press **Move**: the company goes there with its
+  people and signals, and every status and date stays as it is.
 
 - **On my list / Not a fit**: switch between your list and the people you marked Not a fit.
   In the Not a fit view the "Reason" column shows why you skipped them.
@@ -144,7 +222,10 @@ Everyone on your list, newest first, with the person's name in the first column.
 
 ## Companies
 
-Every company found. Discovery starts with companies; outreach happens with their people.
+Every company found for this profile. Discovery starts with companies; outreach happens with
+their people. **Skipped: wrong group** (a fold-out, only when there are any) lists companies the
+engine found for this profile but did not add because they clearly belong to another group,
+with the reason.
 
 - **Filters**: search (name, what they do or tech stack), type (the company types in your ICP profile), country and
   funding (funded, bootstrapped, unknown).
@@ -192,6 +273,9 @@ Every profile uses the same standard filters, like a Sales Navigator search:
   Only these people get added.
 - **Max people per company** (`max_people_per_company`, default 2): the best titles are kept
   first (owner, founder, CEO, then VP, Head...).
+- **People per press** (`people_per_run`, default 10): how many new people one press of Find
+  new people adds to this profile.
+- **Short name** (optional, e.g. "Agencies"): used in the connection counter.
 - **About me** (for ice breakers): six short fields: what you do, what you want from these
   people, topics you can talk about, topics to stay away from, proof points, and tone.
 - **Hiring keywords**: job ads with these words count as a hiring signal.
@@ -201,7 +285,10 @@ Every profile uses the same standard filters, like a Sales Navigator search:
   **signal library** (below).
 - **Web mention phrases**: words a company's own website would say, for the "web mention"
   signal (for example "now accepting new patients").
-- **Sources**: which free sources the search may use.
+- **Finders** (`sources:` in the file): which free sources the search may use for this
+  profile. A finder that is not switched on never runs for it.
+- **id**: the workspace's name in the database, written at the top of the file. It never
+  changes, so renaming the file keeps the profile's data.
 
 ### The signal library
 
@@ -257,9 +344,11 @@ or fill in the six short fields by hand: what you do, what you want from these p
 you can talk about credibly, topics to stay away from (ones you couldn't follow up on), proof
 points, and tone. The ice breakers use only these to sound like you. It works the same for everyone, whatever the goal.
 
-1. **Profile**: pick one of your saved profiles to edit, or **＋ New profile**. For a new one,
-   pick a goal preset (Job seeker, Service provider, Writer/creator, or Custom to start from
-   scratch). The preset only sets the usual signals, seniority and functions.
+1. **Profile**: pick one of your saved profiles to edit, or **＋ New profile** (a new, empty
+   workspace). For a new one, **Start from** a goal preset (Job seeker, Service provider,
+   Writer/creator, or Custom to start from scratch; it only sets the usual signals, seniority and
+   functions) or **the example profile** (a copy of its filters, signals and finders). Next to
+   the name is the optional **Short name** for the connection counter.
 2. **Describe your ICP in plain English** and press **Fill the filters with Claude**. Claude
    Code (on your own plan, no API key) turns it into the filters below. It also **ranks every
    signal and source in the library** for your ICP, best first, with a one-line reason each,
@@ -273,9 +362,10 @@ points, and tone. The ice breakers use only these to sound like you. It works th
    (quick-pick ranges, or exact numbers), include unknown size, funding stage, raised in the
    last X months, hiring now, founded years, tech stack. **Add another kind of company** for a
    second group (for example agencies and SaaS).
-4. **Person filters**: seniority and function, the job ads that count as a hiring signal, and
-   words that rule a company out.
-5. **Signals and sources**: two tables in Claude's order (or the library's). Tick **Use** to
+4. **Person filters**: seniority and function, the job ads that count as a hiring signal,
+   words that rule a company out, **new people per press** of Find new people, and decision
+   makers kept per company.
+5. **Signals and finders**: two tables in Claude's order (or the library's). Tick **Use** to
    switch one on or off, and change how many days a signal stays fresh and its points. **Why**
    is Claude's reason (or what it is), **Suits** shows a ✓ when it suits one of your business
    types, **Needs** says which key it needs (and if it is missing from `.env`), and **Cost**
@@ -305,7 +395,8 @@ python -m gtm add-daily                     # the same as the "Find new people" 
 python -m gtm icebreaker "Jane Doe"          # ice breakers for one person (--no-search, --refresh)
 ```
 
-Each run reads free sources, keeps what fits your active profile, and scores it. It takes one
+Each run works for the active profile only: it reads that profile's finders, keeps what fits
+it, and scores that profile's companies. It takes one
 or two minutes and prints what each source gave.
 
 **Where it looks** (all free):
@@ -330,8 +421,11 @@ A missing key only skips that source, with a message saying which key to add. Co
 
 - **Only what fits.** Every company is checked against your profile's filters. A company the
   engine looked into that did not fit is not looked at again for 30 days.
-- **Never twice.** The same website (acme.com, www.acme.com/about) or the same name is the same
-  company. Someone you marked Not a fit is never added again.
+- **Never twice.** In a profile, the same website (acme.com, www.acme.com/about) or the same name
+  is the same company. Someone you marked Not a fit, or sent a request to, is never added again,
+  in any profile.
+- **Wrong group.** A company that is clearly another kind of business than the profile is for
+  is not added (see "Profiles are separate workspaces").
 - **Decision makers only, by their own title.** Founders, owners, CEOs and the Head/VP levels
   you chose, at most 2 per company (your profile's setting), best title first. The badge says
   "Agency owner" only when their title says owner, founder or CEO; anyone else shows the company
@@ -437,7 +531,9 @@ connection that leaves your computer fails at once), blocks starting any program
 it fails straight away with a message saying what it tried. The whole suite takes about 20
 seconds; if it takes much longer, something else on the computer is busy (a long-running
 Claude Code session, for example, can use two CPU cores by itself). They never touch your database either: each test uses a
-temporary one.
+temporary one: `tests/conftest.py` stops any test that tries to open `data/pipeline.db`, and
+gives every test a temporary profiles folder holding only the example, so your own profiles are
+never read.
 
 ## Your data and privacy
 

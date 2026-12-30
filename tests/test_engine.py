@@ -72,7 +72,7 @@ def test_never_twice_and_never_a_skipped_person_again(tmp_path, monkeypatch):
 
 def test_closed_job_ads_are_removed(tmp_path):
     conn = db.connect(tmp_path / "t.db")
-    cid = db.upsert_company(conn, "Acme")
+    cid = db.upsert_company(conn, "Acme", profile_id="example")
     db.add_signal(conn, cid, "hiring", "Hiring RevOps", url="https://jobs.example/open", signal_date=TODAY)
     db.add_signal(conn, cid, "hiring", "Hiring CRM admin", url="https://jobs.example/closed", signal_date=TODAY)
 
@@ -146,7 +146,7 @@ def test_board_matches_by_name_or_website():
 
 def test_every_saved_company_gets_its_job_board_checked(tmp_path):
     conn = db.connect(tmp_path / "t.db")
-    cid = db.upsert_company(conn, "Acme Growth", website="https://acmegrowth.co.uk", company_type="agency",
+    cid = db.upsert_company(conn, "Acme Growth", profile_id="example", website="https://acmegrowth.co.uk", company_type="agency",
                             country="UK", headcount="12")
     p = profile()
     p["sources"].update({"greenhouse": True, "lever": True, "ashby": True})
@@ -161,7 +161,7 @@ def test_every_saved_company_gets_its_job_board_checked(tmp_path):
 
 def test_a_saved_board_that_is_not_theirs_is_removed(tmp_path):
     conn = db.connect(tmp_path / "t.db")
-    cid = db.upsert_company(conn, "Acme Growth", website="https://acmegrowth.co.uk", company_type="agency",
+    cid = db.upsert_company(conn, "Acme Growth", profile_id="example", website="https://acmegrowth.co.uk", company_type="agency",
                             country="UK", headcount="12")
     db.add_fact(conn, cid, "job_board", "lever:acme-growth", "https://jobs.lever.co/acme-growth")   # an old guess
     p = profile()
