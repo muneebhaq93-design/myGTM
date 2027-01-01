@@ -537,7 +537,7 @@ def main(argv=None):
     rn.add_argument("--yes", action="store_true", help="Really remove them")
     rr = sub.add_parser("recheck-rejected", help="Look again (free) at companies rejected for a reason, e.g. country")
     rr.add_argument("--reason", default="country", help="A word in the rejection reason (default: country)")
-    rr.add_argument("--profile", help="The profile file, e.g. my-agencies.yaml (default: the active one)")
+    rr.add_argument("--profile", help="The profile file, e.g. my-clinics.yaml (default: the active one)")
     sub.add_parser("profiles", help="List saved ICP profiles (* = active)")
     u = sub.add_parser("use-profile", help="Choose the active ICP profile"); u.add_argument("file")
     sp = sub.add_parser("show-profile", help="Show a profile and check it for problems")
@@ -545,7 +545,7 @@ def main(argv=None):
     sl = sub.add_parser("split-profile", help="Split a profile's companies and people into new profiles by type")
     sl.add_argument("file", help="The profile to split, e.g. old.yaml")
     sl.add_argument("--into", action="append", required=True, metavar="TYPE=FILE",
-                    help="Companies of this type go to this profile, e.g. agency=agencies.yaml (repeat)")
+                    help="Companies of this type go to this profile, e.g. clinic=clinics.yaml (repeat)")
     sl.add_argument("--yes", action="store_true", help="Really do it (a backup is made first)")
     n = sub.add_parser("new-profile", help="Start a new ICP profile from a goal preset")
     n.add_argument("name"); n.add_argument("--goal", choices=list(profiles.PRESETS), default="custom")

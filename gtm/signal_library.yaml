@@ -112,8 +112,8 @@ signals:
     name: New location or opening
     description: >
       A new branch, office, clinic or shop: an OpenStreetMap place with an opening or start date,
-      or a dated news story saying they opened or are opening one.
-    sources: [openstreetmap, tavily]
+      a dated post on their own blog, or a dated news story saying they opened or are opening one.
+    sources: [openstreetmap, company_pages, tavily]
     fetcher: gtm.sources.osm:opening_signal
     fresh_days: 120
     points: 45
@@ -181,6 +181,8 @@ sources:
     fetcher: gtm.sources.ats:fetch_greenhouse
     fits: [startup, agency, ecommerce, other]
     signals: [hiring]
+    check_url: https://boards-api.greenhouse.io/v1/boards/example/jobs
+    terms_note: "Greenhouse's public job board API, made for programs (rate limits only)."
   lever:
     name: Lever job boards
     description: Public job board JSON of every company we find.
@@ -189,6 +191,8 @@ sources:
     fetcher: gtm.sources.ats:fetch_lever
     fits: [startup, agency, ecommerce, other]
     signals: [hiring]
+    check_url: https://api.lever.co/v0/postings/example?mode=json
+    terms_note: "Lever's public postings API, made for programs; its robots.txt asks for 1 second between requests, which My GTM keeps."
   ashby:
     name: Ashby job boards
     description: Public job board JSON of every company we find.
@@ -197,6 +201,8 @@ sources:
     fetcher: gtm.sources.ats:fetch_ashby
     fits: [startup, agency, ecommerce, other]
     signals: [hiring]
+    check_url: ""
+    terms_note: "Ashby's documented public job posting API, made for programs."
   funding_rss:
     name: Funding news RSS (TechCrunch, tech.eu...)
     description: Startup funding headlines from free RSS feeds (feeds are listed in config.yaml).
@@ -205,6 +211,8 @@ sources:
     fetcher: gtm.sources.funding:parse_feed
     fits: [startup]
     signals: [funding]
+    check_url: ""
+    terms_note: "RSS feeds, one by one: each feed is checked against its robots.txt, and feeds whose terms forbid automated collection are off unless you switch them on (config.yaml, funding_feeds)."
   sec_form_d:
     name: SEC Form D filings (US funding)
     description: New US private fundraising filings from SEC EDGAR.
@@ -213,14 +221,18 @@ sources:
     fetcher: gtm.sources.sec:fetch
     fits: [startup]
     signals: [funding]
+    check_url: https://www.sec.gov/Archives/edgar/daily-index/
+    terms_note: "SEC EDGAR daily index files (allowed by robots.txt) and filings, with your contact email in the User-Agent and a pause between requests, as the SEC's fair-access rules ask."
   yc:
-    name: Y Combinator company list
+    name: Y Combinator company list (community source)
     description: Every YC company, with its batch and founders.
     key: none
     cost: free
     fetcher: gtm.sources.yc:fetch
     fits: [startup]
     signals: [funding]
+    check_url: https://yc-oss.github.io/api/companies/all.json
+    terms_note: "Community source (yc-oss on GitHub Pages): a public copy of YC's company list kept by volunteers; it says it does not scrape the YC website. YC's own company pages are never read (YC's terms forbid scraping)."
   hn_hiring:
     name: Hacker News "Who is hiring"
     description: This month's Hacker News hiring thread (mostly tech startups).
@@ -229,6 +241,8 @@ sources:
     fetcher: gtm.sources.hn:fetch
     fits: [startup]
     signals: [hiring]
+    check_url: ""
+    terms_note: "Algolia's public Hacker News search API, made for programs."
   clay_partners:
     name: Clay partner directory
     description: Agencies listed as Clay partners.
@@ -237,8 +251,12 @@ sources:
     fetcher: gtm.sources.clay:fetch
     fits: [agency]
     signals: []
+    check_url: https://www.clay.com/en/experts
+    terms_note: "robots.txt allows the directory; no clause against automated reading in Clay's terms."
   smartlead_partners:
-    name: Smartlead certified partners
+    name: Smartlead certified partners (paste only)
+    terms: forbids
+    terms_clause: "use bots or other automated tools to operate the Service other than automated tools provided by Smartlead in the Service;"
     description: >
       Agencies certified by Smartlead (smartlead.ai/certified-partners). Each card names the
       founder and their title, so they come with a decision maker. Read at most once a week.
@@ -255,13 +273,28 @@ sources:
     fetcher: gtm.sources.directories:fetch_instantly
     fits: [agency]
     signals: []
+    check_url: https://instantly.ai/experts
+    terms_note: "robots.txt allows the directory; Instantly's terms only forbid harvesting its email-warmup data."
   apollo_partners:
-    name: Apollo certified partners
+    name: Apollo certified partners (paste only)
+    terms: forbids
+    terms_clause: "through web-scraping tools (even though we do not authorize and in fact prohibit that behavior)."
     description: Agencies certified by Apollo (apollo.io/certified-partners). Read at most once a week.
     key: none
     cost: free
     fetcher: gtm.sources.directories:fetch_apollo
     fits: [agency]
+    signals: []
+  claude_read:
+    name: Lists read by Claude
+    description: >
+      Public lists found with Discover sources that have no built-in reader, when they may be read
+      (robots.txt, no anti-bot wall, terms allow it). Claude Code reads the page text; only names and
+      websites that are really on the page are kept. Each page read uses some of your Claude plan.
+    key: none
+    cost: some of your Claude plan per page read (at most claude_reads_per_run per run)
+    fetcher: gtm.sources.claude_reader:fetch
+    fits: [startup, agency, local, ecommerce, other]
     signals: []
   hubspot_partners:
     name: HubSpot partner directory
@@ -279,6 +312,8 @@ sources:
     fetcher: gtm.sources.companies_house:search
     fits: [local, agency, startup, ecommerce, other]
     signals: [incorporated, director_change]
+    check_url: ""
+    terms_note: "The UK government's official API, used with your free key."
   openstreetmap:
     name: OpenStreetMap (local businesses)
     description: >
@@ -289,6 +324,8 @@ sources:
     fetcher: gtm.sources.osm:fetch
     fits: [local, ecommerce]
     signals: [new_location]
+    check_url: ""
+    terms_note: "The OpenStreetMap Overpass API, made for programs; its usage policy asks for fair use (rate limits)."
   tavily:
     name: Tavily web search
     description: LinkedIn search-result snippets for decision makers, dated news, job ads and your phrases.

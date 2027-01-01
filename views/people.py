@@ -9,9 +9,10 @@ import pandas as pd
 import streamlit as st
 
 from gtm import db, panels, profiles, queries, split
-from gtm.ui import apply_theme, card, page_header, status_badge, text, type_badge
+from gtm.ui import apply_theme, card, page_header, status_badge, text, type_badge, need_a_profile
 
 apply_theme()
+need_a_profile()   # these pages work inside one profile: none yet = a pointer to Define ICP
 conn = db.connect()
 profile = profiles.active()   # the person types (labels) come from your ICP profile
 everyone = queries.all_people(conn, profile["id"])   # this profile's workspace only

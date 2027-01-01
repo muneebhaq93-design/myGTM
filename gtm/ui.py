@@ -181,6 +181,63 @@ def page_header(title: str, subtitle: str = "") -> None:
                 unsafe_allow_html=True)
 
 
+def page_link(target: str, label: str) -> None:
+    """A link to another page of the menu. A page opened on its own (a test) has no menu: then the
+    page's name is shown instead."""
+    try:
+        st.page_link(target, label=label, icon=":material/arrow_forward:")
+    except Exception:
+        st.markdown(f"→ {html.escape(label)}")
+
+
+def getting_started(current: str = "") -> None:
+    """The "Getting started" box at the top of the first pages a new user sees: the four steps,
+    a tick for each one done, which step they are on, and a button to it. Gone once all are done.
+      1 Setup         Claude Code checked and keys saved (.env exists)
+      2 Define ICP    a first profile saved
+      3 Sources       the profile has a finder, a list read by Claude or a paste source
+      4 Today         a first Find new people press (anyone on a list)"""
+    from . import db, env, profiles
+    done1 = env.ENV_FILE.exists()
+    file = profiles.active_file()
+    profile = profiles.active() if file else None
+    done2 = bool(file)
+    done3 = bool(profile and profiles.finders_on(profile))
+    try:
+        conn = db.connect()
+        done4 = conn.execute("SELECT COUNT(*) FROM people WHERE date_added IS NOT NULL").fetchone()[0] > 0
+    except Exception:   # no database to look at (e.g. a test of one page): step 4 counts as not done
+        done4 = False
+    steps = [("setup", "Setup", "check Claude Code and save your free keys", done1),
+             ("define_icp", "Define ICP", "say who you want to meet (your first profile)", done2),
+             ("sources", "Sources", "choose where to find them: Discover sources, or paste a directory page", done3),
+             ("today", "Today", "press Find new people", done4)]
+    if all(d for *_, d in steps):
+        return
+    here = next(key for key, *_, d in steps if not d)
+    lines = []
+    for n, (key, name, what, done) in enumerate(steps, 1):
+        mark = "✓" if done else ("▶" if key == here else "•")
+        line = f"{mark} {n}. {name}: {what}"
+        lines.append(f"**{line}** (next step)" if key == here else line)
+    with st.container(border=True, key="getting_started"):
+        st.markdown("**Getting started**  \n" + "  \n".join(lines))
+        target = {"setup": "views/setup.py", "define_icp": "views/define_icp.py", "sources": "views/sources.py",
+                  "today": "views/today.py"}[here]
+        if current != here:
+            page_link(target, f"Go to step {[k for k, *_ in steps].index(here) + 1}: "
+                              f"{dict((k, n) for k, n, *_ in steps)[here]}")
+
+
+def need_a_profile() -> None:
+    """On a page that works inside one profile: if there is none yet, say so and stop the page."""
+    from . import profiles
+    if profiles.active_file() is None:
+        st.info("You have no profile yet. Make your first one on Define ICP: who you want to meet.")
+        page_link("views/define_icp.py", "Go to Define ICP")
+        st.stop()
+
+
 def stat_card(label: str, value, colour: str = "blue", hint: str = "") -> None:
     """A tinted card with a coloured left edge. colour: blue, teal, amber, green or navy."""
     edge, tint = CARD_COLOURS[colour]

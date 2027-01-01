@@ -1,0 +1,25 @@
+# Demo mode's made-up internet (gtm/offline.py). In demo mode My GTM fetches ONLY these addresses
+# (everything else is a 404), so nothing goes online. Every company, person and site is invented.
+# A page is inline text or {file: ...} in data/demo/web/. {{date-5}} = 5 days ago (2026/12/26).
+pages:
+  # A made-up directory that may be read: robots.txt allows it, its terms do not forbid it.
+  https://dentists.example.com/robots.txt: "User-agent: *\nAllow: /\n"
+  https://dentists.example.com/list/texas: {file: dentists-page1.html}
+  https://dentists.example.com/list/texas?page=2: {file: dentists-page2.html}
+  https://dentists.example.com/terms: {file: dentists-terms.html}
+  # A made-up directory whose terms forbid automated reading: it stays paste-only.
+  https://clinicratings.example.com/robots.txt: "User-agent: *\nAllow: /\n"
+  https://clinicratings.example.com/dentists: {file: ratings-list.html}
+  https://clinicratings.example.com/terms-of-service: {file: ratings-terms.html}
+  # A made-up list whose robots.txt asks robots to stay out: it stays paste-only, its page is never read.
+  https://dentalguide.example.com/robots.txt: "User-agent: *\nDisallow: /clinics\n"
+  # The clinics' own (made-up) websites.
+  https://brightsmile.example.com: {file: brightsmile-home.html}
+  https://oakview.example.com: {file: oakview-home.html}
+  https://lakesidesmiles.example.com: {file: lakeside-home.html}
+  https://smilecorp.example.com: {file: smilecorp-home.html}
+  https://toothtrack.example.com: {file: toothtrack-home.html}
+  https://cedarpark.example.com: {file: cedarpark-home.html}
+  https://cedarpark.example.com/team: {file: cedarpark-team.html}
+  https://maplestreet.example.com: {file: maplestreet-home.html}
+  https://maplestreet.example.com/team: {file: maplestreet-team.html}

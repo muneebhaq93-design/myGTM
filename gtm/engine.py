@@ -32,8 +32,8 @@ from datetime import date, timedelta
 
 from . import clean, db, library, match, profiles
 from .config import load_config
-from .sources import (Lead, Person, Signal, SkipSource, ats, clay, companies_house, directories, funding, hn, hubspot,
-                      osm, pages, pasted, sec, site, tavily, web, yc)
+from .sources import (Lead, Person, Signal, SkipSource, access, ats, clay, claude_reader, companies_house, directories, funding,
+                      hn, hubspot, osm, pages, pasted, sec, site, tavily, web, yc)
 
 
 @dataclass
@@ -54,7 +54,7 @@ class Run:
 
 def limits(cfg: dict | None = None) -> dict:
     defaults = {"tavily_monthly": 1000, "tavily_keep_spare": 50, "tavily_per_run": 25, "enrich_per_run": 15,
-                "sec_filings_per_run": 40, "recheck_after_days": 30}
+                "sec_filings_per_run": 40, "recheck_after_days": 30, "claude_reads_per_run": 3}
     return {**defaults, **((cfg or load_config()).get("engine") or {})}
 
 
@@ -306,7 +306,7 @@ def gather(conn, http, profile: dict, cfg: dict, lim: dict, only: list[str] | No
     uk_wanted = any(not t["regions"] or clean.mentions_region("UK", t["regions"]) for t in profile["company_types"])
     sources = {
         "jobs": lambda: _board_leads(http, profile, cfg, conn),
-        "funding_rss": lambda: [funding.to_lead(i, regions) for url in cfg.get("funding_feeds") or []
+        "funding_rss": lambda: [funding.to_lead(i, regions) for url in feeds_on(profile, cfg, http, out)
                                 for i in funding.parse_feed(web.get(http, url).text, source=url)],
         "sec_form_d": lambda: sec.fetch(http, lim["sec_filings_per_run"]),
         "yc": lambda: yc.fetch(http),
@@ -315,6 +315,7 @@ def gather(conn, http, profile: dict, cfg: dict, lim: dict, only: list[str] | No
         "smartlead_partners": lambda: directories.fetch_smartlead(http, conn),
         "instantly_experts": lambda: directories.fetch_instantly(http, conn),
         "apollo_partners": lambda: directories.fetch_apollo(http, conn),
+        "claude_read": lambda: claude_reader.fetch(conn, http, profile, lim["claude_reads_per_run"]),
         "hubspot_partners": lambda: hubspot.fetch(http, conn, profile, lim, max_searches=min(4, tavily_left(conn, lim))),
         "companies_house": lambda: ([l for t in profile["company_types"] for kw in t["keywords"][:3]
                                      for l in companies_house.search(http, kw)] if uk_wanted else []),
@@ -331,6 +332,8 @@ def gather(conn, http, profile: dict, cfg: dict, lim: dict, only: list[str] | No
             continue
         if key == "jobs":
             on = any(profiles.source_on(profile, k) for k in ("greenhouse", "lever", "ashby"))
+        elif key == "claude_read" and not profile.get("claude_sources"):
+            continue                 # no list to read for this profile
         elif key == "pasted":        # used whenever you pasted something for this profile
             if not pasted.waiting(conn, profiles.id_of(profile)):
                 continue
@@ -343,6 +346,10 @@ def gather(conn, http, profile: dict, cfg: dict, lim: dict, only: list[str] | No
             on = profiles.source_on(profile, key)
         if not on:
             out.log.append(f"- {labels[key]}: off in your profile")
+            continue
+        allowed, why = access.source_allowed(http, key)
+        if not allowed:   # its site does not allow automated reading: never read, say so
+            out.log.append(f"- {labels[key]}: not read, because {why}. Paste its page on Sources instead.")
             continue
         try:
             got = fetch()
@@ -379,12 +386,39 @@ def gather(conn, http, profile: dict, cfg: dict, lim: dict, only: list[str] | No
     # A directory that only lists one kind of business (an agency directory) gives that type when
     # the profile has exactly one company type of that kind: its cards rarely use your keywords.
     for lead in merged.values():
+        if not lead.company_type and lead.source == "claude_read":   # a list you chose for this profile
+            lead.company_type = profiles.guess_company_type(profile, lead.what_they_do) or ""
         if not lead.company_type:
             fits = (library.SOURCES.get(lead.source) or {}).get("fits") or []
             mine = [t for t in profile["company_types"] if t.get("business_type") in fits]
             if len(fits) == 1 and len(mine) == 1:
                 lead.company_type = mine[0]["key"]
     return list(merged.values())
+
+
+def feeds(cfg: dict | None = None) -> list[dict]:
+    """The funding RSS feeds in config.yaml, each {url, on, note} (config.yaml says "read: false"; a
+    key called "on" would be read by YAML as true). A plain address counts as on."""
+    out = []
+    for f in (cfg if cfg is not None else load_config()).get("funding_feeds") or []:
+        out.append({"url": f, "on": True, "note": ""} if isinstance(f, str) else
+                   {"url": f["url"], "on": bool(f.get("read", True)), "note": f.get("note") or ""})
+    return out
+
+
+def feeds_on(profile: dict, cfg: dict, http, out: "Run") -> list[str]:
+    """The feeds this profile reads: config.yaml's choice, unless the profile switched one on or
+    off (profile["feeds"], the Sources page), and only where the feed's robots.txt allows it."""
+    chosen = profile.get("feeds") or {}
+    urls = []
+    for f in feeds(cfg):
+        if not chosen.get(f["url"], f["on"]):
+            continue
+        if not access.robots_allows(http, f["url"]):
+            out.log.append(f"- Funding feed {f['url']}: not read, its robots.txt does not allow it")
+            continue
+        urls.append(f["url"])
+    return urls
 
 
 def tavily_left(conn, lim: dict) -> int:
@@ -514,8 +548,7 @@ def enrich(conn, http, profile: dict, lim: dict, lead: Lead, searches: dict, out
     # Every company's job boards: linked from its site, or guessed from its domain and name.
     lead_boards(http, profile, lead)
     lead.extra["boards_checked"] = True
-    if lead.extra.get("yc_url"):
-        lead.people += yc.founders(http, lead.extra["yc_url"])
+    # YC's own company pages are never read for founders: YC's terms forbid scraping its site.
     # A page that said your phrase but Tavily gave no date: read the date from the page itself.
     if lead.extra.get("undated_mention"):
         phrase, url = lead.extra.pop("undated_mention")
@@ -535,7 +568,7 @@ def enrich(conn, http, profile: dict, lim: dict, lead: Lead, searches: dict, out
                 pass
     # A solo consultant listed under their own name: they are this company's decision maker. Their
     # title only if the directory text or their site says it (Founder / Consultant), else "unknown".
-    solo = match.solo_person(lead.name, lead.what_they_do)
+    solo = match.solo_person(lead.name, lead.what_they_do, profiles.keyword_words(profile))
     if solo and not any(p.name == solo for p in lead.people):
         lead.people.append(Person(solo, match.solo_title(lead.what_they_do), lead.source_url))
         lead.extra["solo"] = solo
@@ -553,7 +586,8 @@ def enrich(conn, http, profile: dict, lim: dict, lead: Lead, searches: dict, out
         try:
             if not has_person():
                 lead.people += _spend(conn, lead, "founder search",
-                                      lambda: tavily.people(http, conn, lead.name, lim, website=lead.website))
+                                      lambda: tavily.people(http, conn, lead.name, lim, website=lead.website,
+                                                            titles=profiles.search_titles(profile)))
                 searches["left"] -= 1
             if (searches["left"] > 0 and signal_on(profile, "job_ad_search") and profile["hiring_keywords"]
                     and not any(s.kind == "hiring" for s in lead.signals)):
@@ -652,7 +686,8 @@ def save_company(conn, profile: dict, t: dict, lead: Lead, today) -> int:
         what_they_do=(lead.what_they_do or "")[:600] or None)
     src = lead.source_url
     db.add_fact(conn, cid, "company_type", t["label"], src, inferred=True)   # our keyword match
-    db.add_fact(conn, cid, "found_by", source_label(lead.source), src)        # for the Sources page counts
+    label = f"Read by Claude: {lead.extra['list_name']}" if lead.extra.get("list_name") else source_label(lead.source)
+    db.add_fact(conn, cid, "found_by", label, src)                            # for the Sources page counts
     save_listings(conn, cid, lead)
     for field_name, value in (("website", lead.website), ("country", country), ("location", lead.country),
                               ("founded_year", lead.founded_year), ("last_funding", lead.last_funding)):
@@ -947,8 +982,8 @@ def run(conn, profile: dict | None = None, only: list[str] | None = None, cfg: d
         check_websites(conn, http, profile, today, out, lim["recheck_after_days"])
 
     if out.wrong_group:
-        out.log.append(f"- {out.wrong_group} companies belong to another group (e.g. SaaS in an agency "
-                       f"profile) and were not added: see Companies > Skipped: wrong group")
+        out.log.append(f"- {out.wrong_group} companies are another kind of business than this profile is for "
+                       f"and were not added: see Companies > Skipped: wrong group")
     waiting = max(0, len(candidates) - lim["enrich_per_run"])
     if waiting:
         out.log.append(f"- {waiting} more companies look like a fit; the next runs will look at them")
@@ -974,18 +1009,21 @@ def recheck_rejected(conn, profile: dict, word: str = "country", http=None, cfg:
                                           "AND reason LIKE ?", (pid, f"%{word}%"))]
     keys = {r["key"] for r in rows}
     result = run(conn, profile, cfg=cfg, http=http, today=today, tavily_on=False, recheck=keys)
-    out = {"checked": [r["name"] for r in rows], "kept": [], "still_rejected": {}, "not_found": [], "run": result}
+    # A company is remembered under its website AND its name: each one is counted once.
+    out = {"checked": list(dict.fromkeys(r["name"] for r in rows)), "kept": [], "still_rejected": {}, "not_found": [],
+           "run": result}
     # What happened to each one is in this run's log (one step per company looked at).
     steps = {s["company"].lower(): s for s in conn.execute("SELECT * FROM run_steps WHERE run_id = ?", (result.run_id,))}
     for r in rows:
         company = db.find_company(conn, pid, r["name"], r["key"] if "." in r["key"] else None)
         step = steps.get(r["name"].lower())
         if company:
-            out["kept"].append(r["name"])
             conn.execute("DELETE FROM looked_at WHERE profile_id = ? AND key = ?", (pid, r["key"]))
+            if r["name"] not in out["kept"]:
+                out["kept"].append(r["name"])
         elif step:
             out["still_rejected"][r["name"]] = step["reason"]
-        else:
+        elif r["name"] not in out["not_found"]:
             out["not_found"].append(r["name"])   # no finder that is on lists it any more
     conn.commit()
     return out
@@ -1034,7 +1072,8 @@ def find_founders(conn, profile: dict, limit: int = 10, http=None, cfg: dict | N
         lead = Lead(name=c["name"], source="tavily", source_url="", website=c["website"] or "")
         try:
             found = _spend(conn, lead, "founder search",
-                           lambda: tavily.people(http, conn, c["name"], lim, website=c["website"] or ""))
+                           lambda: tavily.people(http, conn, c["name"], lim, website=c["website"] or "",
+                                                 titles=profiles.search_titles(profile)))
         except (SkipSource, tavily.OutOfSearches) as e:
             out.log.append(f"- {e}")
             break

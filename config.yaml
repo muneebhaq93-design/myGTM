@@ -11,11 +11,19 @@ job_boards:
   ashby: []
 
 # Free RSS feeds with funding news. Headlines like "X raises $5M seed" are parsed.
+# Each feed's robots.txt is checked before it is read. "read: false" = not read unless a profile switches
+# it on (Sources page); the note says why.
 funding_feeds:
-  - https://techcrunch.com/category/fundraising/feed/
-  - https://tech.eu/category/funding/feed/
-  - https://www.wamda.com/feed
-  - https://betakit.com/feed/
+  - url: https://techcrunch.com/category/fundraising/feed/
+    read: false
+    note: "Yahoo's terms (TechCrunch) forbid collecting data by automated means without their prior permission. An RSS feed is published for feed readers, so switch it on only if you are comfortable with that."
+  - url: https://tech.eu/category/funding/feed/
+    read: true
+  - url: https://www.wamda.com/feed
+    read: true
+  - url: https://betakit.com/feed/
+    read: false
+    note: "BetaKit's terms say you may not collect its content in bulk or harvest it by automated means without their prior written permission. Switch it on only if you have that permission."
 
 # Limits that keep every run free and polite.
 engine:
@@ -25,6 +33,7 @@ engine:
   enrich_per_run: 15          # new companies whose website and people we look up per run
   sec_filings_per_run: 40     # Form D filings read per run
   recheck_after_days: 30      # a company that did not fit is looked at again after this
+  claude_reads_per_run: 3      # pages of "lists read by Claude" one run may read (each uses some of your Claude plan)
 
 
 # Your LinkedIn connection requests: ONE account, so this counts across every profile, over a

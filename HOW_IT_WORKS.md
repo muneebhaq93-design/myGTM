@@ -20,13 +20,34 @@ python -m gtm demo
 ```
 
 This builds a small, invented dataset (25 companies, about 30 people, signals and two people with
-ice breakers) and opens the dashboard on it. It has **two profiles** to switch between in the
-sidebar, "Demo: agency owners" and "Demo: SaaS founders", and five connection requests sent in
-the last few hours, so the 24-hour counter has something to count. A note in the menu says **Demo mode**. Nothing in
-it is real: the websites end in `example.com`, the names are obviously fake, nobody has an email or
-LinkedIn link. It never opens your real database, your own profiles or your keys: it uses its own
-folder, `data/demo/run/`, which is rebuilt from scratch every time. "Find new people" only adds
-the made-up people who are waiting, without searching. The demo opens on its own address
+ice breakers) and opens the dashboard on it. It has **three profiles** to switch between in the
+sidebar, "Demo: agency owners", "Demo: SaaS founders" and "Demo: SEO freelancer, US dental
+clinics", and five connection requests sent in the last few hours, so the 24-hour counter has
+something to count. A note in the menu says **Demo mode**. Nothing in it is real: the websites
+end in `example.com`, the names are obviously fake, nobody has an email or LinkedIn link. It
+never opens your real database, your own profiles or your keys: it uses its own folder,
+`data/demo/run/`, which is rebuilt from scratch every time.
+
+**Nothing goes online in demo mode.** The demo has its own made-up web: every page My GTM asks
+for comes from `data/demo/web.yaml` (a few made-up directory pages and clinic websites, in
+`data/demo/web/`), and any other address is "not found". Every question to Claude gets a
+prepared answer from `data/demo/claude.yaml`; the real Claude is never started. So "Find new
+people" and "Discover sources" really run, but only on those made-up pages.
+
+**The dental profile shows the whole flow** for a niche that has nothing to do with GTM. It
+starts with no finders, so its Today points you to Sources:
+1. **Sources > Discover sources** suggests three made-up lists. Tick all three and press
+   **Keep**. "US Family Dentists" is read by Claude (its robots.txt and terms allow it); "Clinic
+   Ratings" stays paste only (its terms forbid bots); "Dental Guide" stays paste only (its
+   robots.txt says no, so its page is never opened).
+2. **Today > Find new people** reads both pages of the list with Claude and checks every clinic
+   against the profile: four clinic owners are added. A 420-person dental group is too big, a
+   Toronto clinic is not in the US, a dental software company is the wrong kind of company, and
+   a clinic Claude made up is dropped because it is not on the page.
+3. Press it again: nothing is read twice (the list's pages are kept a week) and nobody is added
+   twice.
+
+The demo opens on its own address
 (`localhost:8502`), so it never gets mixed up with your real dashboard (`localhost:8501`). Press
 `Ctrl+C` to stop it. To just build
 the demo database without opening the dashboard: `python -m gtm demo --build-only`.
@@ -43,7 +64,18 @@ browser after a few seconds. If My GTM is already running, it just opens the bro
 black window open while you use My GTM; closing it stops My GTM.
 
 Your browser opens on the **Today** page. The very first time it opens on **Setup**, then
-**Define ICP**, so you can get ready and say who you want to meet. The left side starts with
+**Define ICP**, so you can get ready and say who you want to meet.
+
+**Getting started.** Until you have done the four first steps, a box at the top of Setup,
+Define ICP, Sources, Today and All profiles lists them, with a ✓ for each one done and ▶ on the
+next one (with a button to it):
+1. **Setup**: check Claude Code and save your free keys.
+2. **Define ICP**: your first profile.
+3. **Sources**: choose where to find them (Discover sources and Keep, or paste a directory page).
+4. **Today**: press Find new people.
+
+It disappears once all four are done. Pages that work inside one profile (Today, People,
+Companies, Sources) say "You have no profile yet" with a button to Define ICP until you make one. The left side starts with
 the **Profile** switcher (see "Profiles are separate workspaces" below), then the menu: All
 profiles, Today, People, Companies, Define ICP and Setup. The menu also shows "Map data © OpenStreetMap contributors", because some
 companies come from the free OpenStreetMap map.
@@ -85,7 +117,8 @@ When no ICP profile exists yet, a **Go to Define ICP** button takes you to the n
 
 The page that shows where this profile's companies come from, and adds more.
 
-**Paste a directory page.** For directories My GTM must not read itself (Clutch, G2, HubSpot):
+**Paste a directory page.** For directories My GTM must not read itself (Clutch, G2, HubSpot, and
+any site whose robots.txt or terms say no, such as Smartlead's and Apollo's partner pages):
 select the list on that page, copy it (Ctrl+C) and paste it here. My GTM never opens that
 directory: it only reads the text you pasted.
 
@@ -98,24 +131,50 @@ directory: it only reads the text you pasted.
   (its country, size and founders on About/Team pages). The profile's filters and the
   wrong-group check decide, as for any company found. Founders found join this profile's queue,
   so the next Find new people press adds them, free.
-- It is free unless you switch on **Also look up founders with Tavily** (it then says first how
-  many credits it may spend: founder and news look-ups, 2 per company).
+- It is free unless you switch on **Also look up decision makers with Tavily** (it then says
+  first how many credits it may spend: decision-maker and news look-ups, 2 per company).
 
 **Discover sources.** Claude Code (on your plan, with web search) suggests public directories and
 lists of this profile's companies: name, link, roughly how many companies, and whether it names
-founders. Each discovery uses some of your Claude plan's limits. Whether My GTM can read one is
-decided by plain code, never by Claude: "My GTM reads it" only when there is a reader for that
-site (Clay, Smartlead, Instantly, Apollo, YC), otherwise "Paste it here". LinkedIn is never
-suggested or read. Tick the ones to keep: a readable one switches its finder on for this profile,
-the rest are saved as paste sources with their link.
+the owners. Each discovery uses some of your Claude plan's limits. Tick the ones to keep and press
+**Keep**. What happens to each one is decided by plain code, never by Claude, and shown to you
+with the reason:
+- **A site My GTM has a reader for** (the Clay and Instantly partner directories, the community
+  YC list): its finder is switched on for this profile.
+- **Another list that may be read**: it becomes a list **read by Claude** (below). "May be read"
+  means all three of: its robots.txt allows it; it is not behind an anti-bot wall (a "checking
+  your browser" page, a captcha, a 403 / 429 / 503 answer) and is not a page built by script
+  (almost no text without a browser); and its terms page (a Terms / Legal link on it) does not
+  forbid automated access, scraping or crawling. The check is kept a week.
+- **Everything else** becomes a **paste source**, with its link and the reason ("its terms forbid
+  automated access", "its robots.txt does not allow it"...). LinkedIn, and sites My GTM never
+  reads itself (Clutch, G2, social sites, company databases, Smartlead, Apollo, YC's own pages),
+  always end up here without being opened.
 
-**Find founders for saved agencies with nobody.** Agencies that fit but whose website named no
-founder, best score first, 10 per press: one Tavily search of LinkedIn search results each (1
-credit). It says the cost before you press, leaves out agencies whose country is unknown, and
-never searches the same agency again within 30 days. Founders found join the queue.
+**Lists read by Claude.** On each run, My GTM fetches a kept list's page and its next pages (at
+most 5), one request a second, each page kept a week. Claude (your plan, no web search) turns each
+page's text into companies: name, website, location, one line on what they do, and any people
+named with their titles. Nothing Claude invents gets in: a company or person is kept only if their
+name is in the page's text, and a website only if its address is on the page. Then the normal
+flow runs (filters before spending, country and size, the people rules, no duplicates). At most
+`claude_reads_per_run` Claude reads per run (3 by default, in `config.yaml` under `engine:`); a
+cached page costs nothing. If your plan's limit is reached, the list is simply skipped that run.
 
-**This profile's sources.** Every finder that is on and every paste source, with how many
-companies (that fit) and people each has produced.
+**Find decision makers for saved companies with nobody** (named after your profile, e.g. "saved
+dental clinics"). Companies that fit but whose website named no decision maker, best score first,
+10 per press: one Tavily search of LinkedIn search results each (1 credit), using the profile's
+own titles. It says the cost before you press, leaves out companies whose country is unknown, and
+never searches the same company again within 30 days. People found join the queue.
+
+**This profile's sources.** Every finder that is on, every list read by Claude and every paste
+source, with how many companies (that fit) and people each has produced. The Kind column marks
+**Paste only** finders and the **community source** YC list. A profile with no finders yet says
+so, with what to do.
+
+**Funding news feeds.** One switch per feed, for this profile. tech.eu and Wamda are on by
+default. TechCrunch and BetaKit are **off by default**: their terms (Yahoo's for TechCrunch) forbid
+collecting their content by automated means without permission. Their RSS feeds are published for
+feed readers, so switch one on only if you are comfortable with that; the note under it says why.
 
 ## Profiles are separate workspaces
 
@@ -195,7 +254,9 @@ profile, and never adds anyone you contacted or marked Not a fit in any profile.
 button one line says **Added today: X · Queued: Y · Tavily credits left: Z**, and a note says
 before you press whether it may spend Tavily credits; afterwards it says how many that press
 used. Press it as often as you like, two or three times in a row too. Marking someone "Not a
-fit" never brings in a replacement: only new people are ever added.
+fit" never brings in a replacement: only new people are ever added. A profile with no finders
+and nobody queued has nowhere to look, so the button is off and a note points you to Sources.
+With no Tavily key saved, the line says "Tavily: no key yet (see Setup)".
 
 1. **The numbers at the top**: people added today, everyone on your list, requests you have
    sent, people who have not accepted yet (Waiting for reply), and people you are talking to.
@@ -219,8 +280,8 @@ Each person is a card with:
   the date, click the small **×** inside the date box. The Sent switch never sets or removes
   a follow-up date; the two are separate.
 - **▶**: ice breakers (coming in Step 5)
-- **Not a fit**: click it, then (optionally) one reason: wrong size, wrong region, not GTM,
-  inactive or other. The person leaves Today straight away and a message offers **Undo**.
+- **Not a fit**: click it, then (optionally) one reason: wrong size, wrong region, wrong kind of
+  company, inactive or other. The person leaves Today straight away and a message offers **Undo**.
   They are never deleted and the engine will never suggest them again. You will find them
   later on the People page under "Not a fit", where you can restore them. Choosing "Skip" in
   the status list does the same, without a reason.
@@ -308,7 +369,11 @@ Every profile uses the same standard filters, like a Sales Navigator search:
   running a company) counts as CEO-level. "ABM" and "account-based" count as marketing.
   Only these people get added.
 - **Also counts as a decision maker** (`decision_maker_titles`, optional): extra job titles that
-  count for this profile on top of the seniority, e.g. Partner, Principal, Managing Partner. A
+  count for this profile on top of the seniority, e.g. Partner, Principal, Managing Partner. A new
+  profile gets its goal preset's usual ones (Service provider: Co-founder, Practice Owner,
+  Principal, Managing Partner, Partner, Managing Director; Job seeker: Co-founder, Hiring Manager,
+  Managing Director; Writer/creator: Co-founder, Editor in Chief, Publisher; Custom: Co-founder,
+  Managing Director), which you can change. The LinkedIn people search uses them too. A
   whole-word match, but not with a junior word in the title ("Partner Manager", "Channel Partner
   Lead" and "Principal Consultant" do not count). They rank just after CEO, and the website
   reader picks them up from About and Team pages.
@@ -339,7 +404,12 @@ adds missed decision makers (up to the per-company limit) and solo consultants.
 - **Web mention phrases**: words a company's own website would say, for the "web mention"
   signal (for example "now accepting new patients").
 - **Finders** (`sources:` in the file): which free sources the search may use for this
-  profile. A finder that is not switched on never runs for it.
+  profile. A finder that is not switched on never runs for it. A new profile starts with only the
+  two helpers that look up companies found elsewhere (Tavily web search and the companies' own
+  websites); you choose its finders on Sources (Discover sources) or Define ICP.
+- **Lists read by Claude** (`claude_sources`, from Discover sources): public lists Claude reads.
+- **Funding feeds** (`feeds`, optional): your on/off choice per feed, over the defaults in
+  `config.yaml`.
 - **id**: the workspace's name in the database, written at the top of the file. It never
   changes, so renaming the file keeps the profile's data.
 
@@ -360,7 +430,7 @@ signal that is off is never fetched and never costs a search.
 | Case study or client win | their blog, news | agencies, startups |
 | News, interview or podcast | news (Tavily) | everyone |
 | Founder speaks or posts | podcasts, interviews (Tavily) | startups, agencies |
-| **New location or opening** | OpenStreetMap opening dates, news ("opens new clinic") | local, ecommerce |
+| **New location or opening** | OpenStreetMap opening dates, a dated post on their own blog or news ("opens a new clinic", "expands to a second location", "grand opening") | local, ecommerce |
 | **Recently incorporated** | Companies House incorporation date | UK companies |
 | **Director change** | Companies House officer records | UK companies |
 | **Website or tech change** | their home page, re-read every 30 days: a new tool (booking, shop, chat) appeared | local, ecommerce, anyone |
@@ -399,8 +469,9 @@ points, and tone. The ice breakers use only these to sound like you. It works th
 
 1. **Profile**: pick one of your saved profiles to edit, or **＋ New profile** (a new, empty
    workspace). For a new one, **Start from** a goal preset (Job seeker, Service provider,
-   Writer/creator, or Custom to start from scratch; it only sets the usual signals, seniority and
-   functions) or **the example profile** (a copy of its filters, signals and finders). Next to
+   Writer/creator, or Custom to start from scratch; it only sets the usual signals, seniority,
+   functions and extra decision-maker titles) or **the example profile** (a copy of its filters,
+   signals and finders). Next to
    the name is the optional **Short name** for the connection counter.
 2. **Describe your ICP in plain English** and press **Fill the filters with Claude**. Claude
    Code (on your own plan, no API key) turns it into the filters below. It also **ranks every
@@ -435,9 +506,8 @@ python -m gtm check-keys
 
 Tests each free key in `.env` with one cheap call (no Tavily search is used) and checks that
 Claude Code is installed and signed in. Each line says OK, MISSING (with where to get the key) or FAILED.
-The SEC line shows the exact address it calls:
-`https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=D&company=&dateb=&owner=include&count=10&output=atom`
-(the SEC only accepts a list size of 10, 20, ... 100 or 500; asking for 1 gets "400 Invalid count").
+The SEC line shows the exact address it calls: `https://www.sec.gov/Archives/edgar/daily-index/`,
+one small page the SEC's robots.txt allows.
 
 ## The engine (finding new people)
 
@@ -456,13 +526,14 @@ or two minutes and prints what each source gave.
 
 | Source | What it gives |
 |---|---|
-| Y Combinator company list | startups with website, team size, location; founders from their YC page |
-| Clay partner directory | agencies that build on Clay, with website and country |
-| Funding news (TechCrunch, tech.eu feeds) | companies that just raised, with the date |
+| Y Combinator company list (community source) | startups with website, team size, location, from the public yc-oss list (made by the community, not by YC). YC's own company pages are never read: its terms forbid scraping |
+| Clay and Instantly partner directories | partners that build on Clay or Instantly, with website and country |
+| Lists read by Claude | companies and named people from public lists you kept on Sources (see Sources) |
+| Funding news feeds (tech.eu, Wamda; TechCrunch and BetaKit off by default) | companies that just raised, with the date. Each profile switches feeds on or off on Sources |
 | Hacker News "Who is hiring" | this month's job ads that match your hiring keywords |
 | Greenhouse, Lever, Ashby job boards | open jobs with the day they were posted, for **every** company found or saved: the board its careers page links to, or the one its domain or name suggests (acme.com -> "acme"). A **guessed** board is kept only if it names the company: Greenhouse gives the board's company name, and on Lever and Ashby the job texts must say the company's name or website. Otherwise it is someone else's board with the same name and is dropped (a saved one is removed). Known boards are read every run; companies without one are tried again every 30 days |
 | Company websites | what they do, founded year, team size, tools they use, team page names, dated blog posts, their job board |
-| SEC Form D (needs your email in `.env`) | US companies that just raised, with their executive officers. Only operating companies: pooled investment funds, banks, insurers, investment firms and real estate filings are skipped (by the filing's industry group, a filled-in fund type, or a name like "Elm Street Properties LLC"). `python -m gtm remove-funds` finds any already saved and removes them with their people (it asks first, and makes a backup) |
+| SEC Form D (needs your email in `.env`) | US companies that just raised, with their executive officers, from EDGAR's daily index files (the newest days first; robots.txt disallows the SEC's "latest filings" page, so it is not used). Only operating companies: pooled investment funds, banks, insurers, investment firms and real estate filings are skipped (by the filing's industry group, a filled-in fund type, or a name like "Elm Street Properties LLC"). `python -m gtm remove-funds` finds any already saved and removes them with their people (it asks first, and makes a backup) |
 | UK Companies House (free key) | UK companies, their incorporation date, current directors and director changes. UK companies found elsewhere (e.g. on the map) are looked up by name |
 | OpenStreetMap (free, no key) | local businesses (clinics, shops, offices, trades) in your countries, by their map tags, with website and address. Each run asks for the next slice of the alphabet, so over the month it covers every country |
 | Tavily (free key, 1,000 searches a month) | decision makers from **LinkedIn search-result snippets** (we read the search result text; LinkedIn itself is never opened), dated news, job ads, pages that say your phrases, HubSpot partner pages |
@@ -470,14 +541,22 @@ or two minutes and prints what each source gave.
 A missing key only skips that source, with a message saying which key to add. Copy
 `.env.example` to `.env` and fill in what you have. `.env` is never put on GitHub.
 
-**Agency directories** (free, read lightly): the Clay partner directory, Smartlead certified
-partners (each card names the founder and title, so they come with a decision maker), Instantly
-experts and Apollo certified partners. A directory's list is read at most once a week and cached,
-with a second between requests. Smartlead's page shows only 15 cards and loads the rest while you
-scroll, so its partner pages come from the site's sitemap; Apollo's list comes back in a new order
-each visit, so it is read until it reaches the total it states. Each partner's own directory page
-gives its website; the country comes from that page or the agency's own website. The same agency
-in several directories is one company, with every listing kept on it ("Listed in" facts).
+**Directories** (free, read lightly): the Clay partner directory and Instantly experts. A
+directory's list is read at most once a week and cached, with a second between requests. Each
+partner's own directory page gives its website; the country comes from that page or the company's
+own website. The same company in several directories is one company, with every listing kept on
+it ("Listed in" facts). **Smartlead and Apollo partner pages are paste only**: Smartlead's terms
+forbid "bots or other automated tools", and Apollo's say they "prohibit" web-scraping tools. The
+engine never fetches them: copy their page into **Paste a directory page** instead. The Sources
+page shows the clause.
+
+**Reading only where it is allowed.** Before any finder runs, and before a company's website or
+one of its pages is read, My GTM checks the site's robots.txt (a site without one counts as
+allowed). A page robots.txt disallows is never fetched; the run log says "not read, because its
+robots.txt does not allow it. Paste its page on Sources instead." A site's own Crawl-delay is kept,
+Lever always gets a second between requests and the SEC a short pause. Each finder's terms and
+robots check are recorded in the signal library (`check_url`, `terms_note`); a finder whose terms
+forbid automated access is marked `terms: forbids` with the exact clause and never runs.
 
 **Spending only where it pays off.** After the free steps (the directory page and the company's
 website: what they do, size, location, founders on the team page), every filter a search cannot
@@ -620,12 +699,18 @@ and the facts found for them.
 `tests/conftest.py` hides your `.env` and API keys, blocks the internet (any web request or
 connection that leaves your computer fails at once), blocks starting any program (such as
 `claude`) and blocks Claude. So a test can never sit waiting on the network or a program:
-it fails straight away with a message saying what it tried. The whole suite takes about 20
-seconds; if it takes much longer, something else on the computer is busy (a long-running
+it fails straight away with a message saying what it tried. Each test also starts with no
+robots.txt answers remembered and no pauses between requests. The whole suite takes one to two
+minutes; if it takes much longer, something else on the computer is busy (a long-running
 Claude Code session, for example, can use two CPU cores by itself). They never touch your database either: each test uses a
 temporary one: `tests/conftest.py` stops any test that tries to open `data/pipeline.db`, and
 gives every test a temporary profiles folder holding only the example, so your own profiles are
 never read.
+
+Two tests walk a whole flow like a person would: `tests/test_first_run.py` is a brand-new user
+(no keys, no profile) going Setup > Define ICP > Sources > Today with the Getting started box, and
+`tests/test_dental_demo.py` runs the dental demo profile from Discover sources to four clinic owners
+on Today, on the made-up web and made-up Claude answers, and checks no other address was asked for.
 
 ## Your data and privacy
 

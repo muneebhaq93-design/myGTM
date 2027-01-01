@@ -9,3 +9,6 @@
   name: "Demo: SaaS founders"
   short_name: SaaS
   company_type: saas
+# A made-up profile outside GTM, written in full (not a copy of the example): see dental_profile.yaml.
+- file: demo-dental-seo.yaml
+  profile: dental_profile.yaml

@@ -25,20 +25,30 @@ def test_demo_builds_a_full_made_up_dataset(tmp_path, monkeypatch):
     assert conn.execute("SELECT COUNT(*) FROM people WHERE status = 'Skip'").fetchone()[0] == 3
     folder = tmp_path / "run" / "profiles"
     assert (folder / "active.txt").read_text().strip() == "demo-agency-owners.yaml"
-    assert [p["short_name"] for p in profiles.list_profiles(folder)] == ["Agencies", "SaaS"]
+    assert [p["short_name"] for p in profiles.list_profiles(folder)] == ["Agencies", "SaaS", "Dental"]
+    dental = profiles.load("demo-dental-seo.yaml", folder)              # the made-up profile outside GTM
+    assert profiles.finders_on(dental) == [] and queries.all_companies(conn, "demo-dental-seo") == []
     assert (folder / "example.yaml").exists()                                     # the template for + New profile
     # A few logged connection requests for the shared 24-hour counter.
     monkeypatch.setattr(profiles, "PROFILES_DIR", folder)   # the counter names the demo profiles
     s = connections.status(conn, {}, now)
-    assert s["count"] == 5 and s["by_profile"] == [("Agencies", 3), ("SaaS", 2)] and s["untimed"] == 0
+    assert s["count"] == 5 and s["by_profile"] == [("Agencies", 3), ("Dental", 0), ("SaaS", 2)] and s["untimed"] == 0
     assert "TAVILY" not in (tmp_path / "run" / ".env").read_text()   # no keys in demo mode
 
 
 def test_demo_data_is_obviously_fake():
     """No real domains, emails or LinkedIn links in the shared demo files."""
-    for name in ("companies.csv", "people.csv", "signals.csv", "research.csv", "icebreakers.csv", "profiles.yaml"):
+    import re
+    names = ["companies.csv", "people.csv", "signals.csv", "research.csv", "icebreakers.csv", "profiles.yaml",
+             "dental_profile.yaml", "web.yaml", "claude.yaml"] + [f"web/{p.name}" for p in (DEMO_DIR / "web").iterdir()]
+    for name in names:
         text = (DEMO_DIR / name).read_text(encoding="utf-8")
         assert "@" not in text and "linkedin" not in text.lower(), name
+    # The made-up web and Claude answers only name example.com sites.
+    for name in ["web.yaml", "claude.yaml"] + [n for n in names if n.startswith("web/")]:
+        hosts = re.findall(r"https?://([a-z0-9.-]+)", (DEMO_DIR / name).read_text(encoding="utf-8"))
+        assert hosts and all(h.endswith(".example.com") for h in hosts) or name.startswith("web/"), name
+        assert all(h.endswith(".example.com") for h in hosts), (name, hosts)
     with open(DEMO_DIR / "companies.csv", encoding="utf-8") as f:
         assert all(r["website"].endswith(".example.com") for r in csv.DictReader(f))
     with open(DEMO_DIR / "signals.csv", encoding="utf-8") as f:

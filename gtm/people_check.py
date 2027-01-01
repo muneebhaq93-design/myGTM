@@ -31,7 +31,7 @@ def plan(conn, http=None) -> dict:
         "f.source_url FROM people p "
         "JOIN companies c ON c.id = p.company_id JOIN facts f ON f.person_id = p.id AND f.field = 'role' "
         "WHERE f.source_url LIKE 'http%' AND f.source_url NOT LIKE 'https://www.google.com/%' "
-        "AND f.source_url NOT LIKE '%clay.com/en/experts%' ORDER BY f.source_url")]
+        "ORDER BY f.source_url")]
     # Only people found on the company's OWN website (its About / Team pages): the title rule is for
     # those pages. People from news stories or SEC filings keep the title those sources gave.
     from .clean import domain
@@ -79,7 +79,8 @@ def plan(conn, http=None) -> dict:
                                   "role": x.title, "company_type": r["company_type"], "source_url": r["source_url"]})
     # 2. Solo consultants with nobody saved.
     for c in conn.execute("SELECT * FROM companies c WHERE NOT EXISTS (SELECT 1 FROM people p WHERE p.company_id = c.id)"):
-        person = match.solo_person(c["name"], c["what_they_do"] or "")
+        prof = names.get(c["profile_id"]) or {}
+        person = match.solo_person(c["name"], c["what_they_do"] or "", profiles.keyword_words(prof) if prof else set())
         if person:
             src = conn.execute("SELECT source_url FROM facts WHERE company_id = ? AND field = 'company_type'",
                                (c["id"],)).fetchone()

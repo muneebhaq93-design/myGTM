@@ -12,14 +12,16 @@ import streamlit as st
 from gtm import claude, db, discover, engine, library, profiles, queries
 from gtm.engine import source_label
 from gtm.sources import pasted as pasted_source
-from gtm.ui import apply_theme, card, page_header
+from gtm.ui import apply_theme, card, page_header, need_a_profile, getting_started
 
 apply_theme()
+need_a_profile()   # these pages work inside one profile: none yet = a pointer to Define ICP
 conn = db.connect()
 profile = profiles.active()
 pid = profile["id"]
 
 page_header("Sources", f"{profile['name']}: where this profile's companies come from.")
+getting_started("sources")   # for a new user: which of the four first steps they are on
 
 # ---- 1. Paste a directory page --------------------------------------------------------------
 with card("paste_box"):
@@ -32,12 +34,12 @@ with card("paste_box"):
     if pasted_text.strip():
         st.caption(f"Found {len(preview)} companies: " + ", ".join(
             f"{c['name']} ({c['website'].removeprefix('https://')})" for c in preview[:12]) + (" ..." if len(preview) > 12 else ""))
-    use_tavily = st.toggle("Also look up founders with Tavily", value=False, key="paste_tavily",
-                           help="Off: only their own websites are read (free). On: a founder search for a company "
+    use_tavily = st.toggle("Also look up decision makers with Tavily", value=False, key="paste_tavily",
+                           help="Off: only their own websites are read (free). On: a decision-maker search for a company "
                                 "whose site names nobody, and news once it has a decision maker.")
     cost = min(engine.limits()["tavily_per_run"], 2 * len(preview)) if use_tavily and engine.may_spend(profile) else 0
     st.caption("Free: only their own websites are read." if not cost else
-               f"**This may spend up to {cost} Tavily credits** (founder and news look-ups, 2 per company).")
+               f"**This may spend up to {cost} Tavily credits** (decision-maker and news look-ups, 2 per company).")
     if st.button("Add to queue", disabled=not preview, icon=":material/playlist_add:"):
         with st.status("Reading their websites…", expanded=True) as box:
             added = pasted_source.save(conn, pid, preview)
@@ -72,25 +74,30 @@ with card("discover_box"):
         else:
             table = pd.DataFrame([{
                 "Keep": False, "Source": s["name"], "Link": s["url"], "Companies (about)": s["companies"],
-                "Names founders": s["names_founders"],
-                "How": f"My GTM reads it ({source_label(s['finder'])})" if s["how"] == "finder" else "Paste it here",
+                "Names people": s["names_founders"],
+                "How": f"My GTM reads it ({source_label(s['finder'])})" if s["how"] == "finder"
+                       else "Read by Claude if the site allows it (checked when you keep it), else paste",
                 "What": s["note"]} for s in found])
             edited = st.data_editor(table, hide_index=True, width="stretch", key=f"discover_table_{pid}",
-                                    disabled=["Source", "Link", "Companies (about)", "Names founders", "How", "What"],
+                                    disabled=["Source", "Link", "Companies (about)", "Names people", "How", "What"],
                                     column_config={"Keep": st.column_config.CheckboxColumn(width="small"),
                                                    "Link": st.column_config.LinkColumn(display_text="Open")})
             picked = [found[i] for i, keep in enumerate(edited["Keep"]) if keep]
             if st.button(f"Keep {len(picked)} for {profile['name']}", type="primary", disabled=not picked):
-                profiles.save(discover.keep(profile, picked))
+                from gtm.sources import web
+                with st.spinner("Checking whether each site may be read (robots.txt, anti-bot wall, terms)…"):
+                    kept, done = discover.keep(profile, picked, conn, web.session())
+                profiles.save(kept)
                 st.session_state.pop(f"found_sources_{pid}", None)
-                st.toast(f"Saved {len(picked)} sources for {profile['name']}")
+                st.session_state["kept_sources"] = done
                 st.rerun()
+    for d in st.session_state.pop("kept_sources", []):
+        st.markdown(f"- **{d['name']}**: {d['how']} ({d['why']})")
 
-# ---- Founders for saved companies with nobody yet (Tavily, said before spending) --------------
+# ---- Decision makers for saved companies with nobody yet (Tavily, said before spending) -------
 with card("founders_box"):
-    kinds = {t.get("business_type") for t in profile["company_types"]}
-    what = "agencies" if kinds == {"agency"} else "companies"
-    st.markdown(f"#### Find founders for saved {what} with nobody")
+    what = profiles.kinds_label(profile)   # from the profile, e.g. "dental clinics", "law firms" or "companies"
+    st.markdown(f"#### Find decision makers for saved {what} with nobody")
     waiting = engine.nobody_yet(conn, profile)
     unknown = conn.execute("SELECT COUNT(*) FROM companies c WHERE c.profile_id = ? AND COALESCE(c.score, 0) > 0 "
                            "AND COALESCE(c.country, '') = '' AND NOT EXISTS (SELECT 1 FROM people p WHERE "
@@ -101,8 +108,8 @@ with card("founders_box"):
                f"search of LinkedIn search results each. A company searched in the last 30 days is skipped.")
     st.caption(f"**This press may spend up to {cost} Tavily credits.**" if cost else
                "Nothing to look up, or Tavily is off for this profile / has no key (see Setup).")
-    if st.button(f"Find founders for saved {what} with nobody", icon=":material/person_search:", disabled=not cost):
-        with st.status("Looking up founders…", expanded=False) as box:
+    if st.button(f"Find decision makers for saved {what} with nobody", icon=":material/person_search:", disabled=not cost):
+        with st.status("Looking up decision makers…", expanded=False) as box:
             run = engine.find_founders(conn, profile, 10)
             box.update(label=f"{run.new_people} decision makers added to the queue, {run.tavily_used} credits used",
                        state="complete")
@@ -115,18 +122,56 @@ with card("founders_box"):
 
 # ---- 3. This profile's sources ------------------------------------------------------------------
 st.header("This profile's sources")
-on = {k: source_label(k) for k, v in profile["sources"].items() if v and k not in ("tavily", "company_pages")}
+on = {k: source_label(k) for k, v in profile["sources"].items() if v and k not in ("tavily", "company_pages", "claude_read")}
 counts = queries.source_counts(conn, pid, {**on, "pasted": "A page you pasted"})
-rows = [{"Source": label, "Kind": "Finder (My GTM reads it)", "Companies": counts[k]["companies"],
+def kind_of(key: str) -> str:
+    entry = library.SOURCES.get(key) or {}
+    if entry.get("terms") == "forbids":
+        return "Paste only: its terms forbid automated reading"
+    return "Finder (My GTM reads it)" + (" · community source" if "community source" in entry.get("name", "") else "")
+
+
+rows = [{"Source": label, "Kind": kind_of(k), "Companies": counts[k]["companies"],
          "People": counts[k]["people"], "Link": ""} for k, label in on.items()]
+claude_lists = profile.get("claude_sources") or []
+claude_counts = queries.source_counts(conn, pid, {s["url"]: f"Read by Claude: {s['name']}" for s in claude_lists})
+rows += [{"Source": s["name"], "Kind": "Read by Claude", "Companies": claude_counts[s["url"]]["companies"],
+          "People": claude_counts[s["url"]]["people"], "Link": s["url"]} for s in claude_lists]
 paste_sources = profile.get("paste_sources") or []
 rows += [{"Source": s["name"], "Kind": "Paste source", "Companies": None, "People": None, "Link": s["url"]}
          for s in paste_sources]
 rows.append({"Source": "Pages you pasted (all)", "Kind": "Paste", "Companies": counts["pasted"]["companies"],
              "People": counts["pasted"]["people"], "Link": ""})
-st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch",
+if not profiles.finders_on(profile) and not claude_lists:
+    st.info("No finders yet for this profile. Press **Discover sources** above to find directories and lists for your "
+            "ICP, paste a directory page, or tick finders on Define ICP (Signals and finders).")
+# Whole numbers (a paste source has none yet: an empty cell, not "nan").
+st.dataframe(pd.DataFrame(rows).astype({"Companies": "Int64", "People": "Int64"}), hide_index=True, width="stretch",
              column_config={"Link": st.column_config.LinkColumn(display_text="Open page")})
+forbidden = [k for k in on if (library.SOURCES.get(k) or {}).get("terms") == "forbids"]
+for k in forbidden:
+    st.caption(f"{source_label(k)}: its terms say: “{library.SOURCES[k]['terms_clause']}” "
+               "My GTM does not read it; copy its list page and paste it above. Companies already found stay.")
+
+# Funding news feeds, one by one: some publishers' terms forbid automated collection, so those are off
+# unless you switch them on for this profile.
+if profile["sources"].get("funding_rss"):
+    st.markdown("#### Funding news feeds")
+    def set_feed(url: str) -> None:
+        p = profiles.active()
+        p["feeds"] = {**(p.get("feeds") or {}), url: st.session_state[f"feed_{url}"]}
+        profiles.save(p)
+    chosen = profile.get("feeds") or {}
+    for f in engine.feeds():
+        st.toggle(f["url"], value=chosen.get(f["url"], f["on"]), key=f"feed_{f['url']}", on_change=set_feed, args=(f["url"],))
+        if f["note"]:
+            st.caption(f["note"])
+
 helpers = [source_label(k) for k in ("tavily", "company_pages") if profile["sources"].get(k)]
+if claude_lists:
+    st.caption(f"Lists read by Claude: each page read uses some of your Claude plan (at most "
+               f"{engine.limits()['claude_reads_per_run']} pages per run, see config.yaml), and a page is read again "
+               "at most once a week. Only names and websites that are really on the page are kept.")
 st.caption("Companies = found by that source and fitting this profile; People = decision makers saved at them. "
            f"Also on, to look companies up: {', '.join(helpers) or 'nothing'}. Switch finders on or off on Define ICP. "
            "For a paste source: open its page, copy the list and paste it above.")

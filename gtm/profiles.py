@@ -108,6 +108,20 @@ FUNCTIONS = {
     "customer": ("Customer success", ["customer success", "customer experience", "support"]),
 }
 
+# Sources that only LOOK UP companies other finders found (never find companies themselves): on in
+# a new profile. Every finder (directories, job boards, filings, lists) is switched on by you.
+HELPERS = ("tavily", "company_pages")
+
+
+def finders_on(profile: dict) -> list[str]:
+    """The finders this profile uses to FIND companies (not the two helpers), plus whether it has
+    lists read by Claude or paste sources."""
+    on = [k for k, v in (profile.get("sources") or {}).items() if v and k not in HELPERS]
+    if profile.get("paste_sources"):
+        on.append("paste_sources")
+    return on
+
+
 # How many new people one press of "Find new people" adds, unless the profile says otherwise.
 PEOPLE_PER_RUN = 10
 
@@ -129,6 +143,7 @@ PRESETS = {
         "seniority": ["owner", "founder", "ceo", "vp", "head"],
         "functions": [],          # the area you work in, e.g. sales, engineering
         "hiring_keywords": [],    # the jobs you want, e.g. "revops", "data analyst"
+        "decision_maker_titles": ["Co-founder", "Hiring Manager", "Managing Director"],   # also decision makers (editable on Define ICP)
     },
     "service_provider": {
         "label": "Service provider (SEO, marketing, dev, design)",
@@ -138,6 +153,7 @@ PRESETS = {
         "seniority": ["owner", "founder", "ceo", "vp", "head"],
         "functions": ["marketing", "growth"],
         "hiring_keywords": [],    # roles your service replaces, e.g. "seo", "web developer"
+        "decision_maker_titles": ["Co-founder", "Practice Owner", "Principal", "Managing Partner", "Partner", "Managing Director"],   # also decision makers (editable on Define ICP)
     },
     "writer_creator": {
         "label": "Writer / creator",
@@ -146,6 +162,7 @@ PRESETS = {
         "seniority": ["owner", "founder", "ceo", "head", "director"],
         "functions": ["content", "marketing"],
         "hiring_keywords": ["content", "copywriter", "writer", "editor"],
+        "decision_maker_titles": ["Co-founder", "Editor in Chief", "Publisher"],   # also decision makers (editable on Define ICP)
     },
     "custom": {
         "label": "Custom",
@@ -154,6 +171,7 @@ PRESETS = {
         "seniority": ["owner", "founder", "ceo"],
         "functions": [],
         "hiring_keywords": [],
+        "decision_maker_titles": ["Co-founder", "Managing Director"],   # also decision makers (editable on Define ICP)
     },
 }
 
@@ -172,11 +190,14 @@ def new_profile(goal: str, name: str, description: str = "") -> dict:
         "hiring_keywords": list(preset["hiring_keywords"]),
         "exclusions": [],
         "max_people_per_company": 2,   # decision makers kept per company, best title first
-        "decision_maker_titles": [],   # extra titles that count, e.g. "Partner" (whole words, any case)
+        # Extra titles that also count (whole words, any case): the goal preset's usual ones.
+        "decision_maker_titles": list(preset.get("decision_maker_titles") or []),
         "people_per_run": PEOPLE_PER_RUN,   # new people one press of "Find new people" adds
         "signals": copy.deepcopy(preset["signals"]),
         "web_phrases": [],        # for the "web mention" signal, e.g. "now accepting new patients"
-        "sources": {k: True for k in SOURCES},
+        # Finders are chosen on purpose (Sources: Discover sources, or Define ICP): a new profile starts
+        # with only the two helpers that look up the companies it finds.
+        "sources": {k: k in HELPERS for k in SOURCES},
         # Claude's one-line reasons for each signal and source, and ideas not in the library yet.
         "ai_notes": {"signals": {}, "sources": {}, "ideas": []},
     }
@@ -186,7 +207,7 @@ def new_company_type(key: str, label: str, person_label: str = "") -> dict:
     """One kind of company you target, with every standard company filter.
     Empty lists and None mean "no limit"."""
     return {
-        "key": key, "label": label, "person_label": person_label or f"{label} founder",
+        "key": key, "label": label, "person_label": person_label or f"{label} decision maker",
         "business_type": "other",       # startup | agency | local | ecommerce | other (see library)
         "keywords": [],                 # type / industry words, e.g. "clay agency", "saas"
         "regions": [],                  # countries or regions (e.g. "Nordics"); empty = anywhere
@@ -209,6 +230,9 @@ def with_defaults(profile: dict) -> dict:
     p = new_profile(profile.get("goal") if profile.get("goal") in PRESETS else "custom",
                     profile.get("name") or "Unnamed profile")
     p.update({k: v for k, v in profile.items() if v is not None})
+    # A profile saved before the preset titles existed keeps its own (none): nothing changes by surprise.
+    if "decision_maker_titles" not in profile:
+        p["decision_maker_titles"] = []
     p["company_types"] = [{**new_company_type(t.get("key", ""), t.get("label", "")), **t}
                           for t in p.get("company_types") or []]
     # Missing signals or sources are added switched OFF, so nothing turns on by surprise.
@@ -419,6 +443,42 @@ def id_of(profile: dict) -> str:
 
 
 # ---- Small helpers the pages and the engine use -------------------------------------
+
+# Every preset's titles, as suggestions on the Define ICP page.
+SUGGESTED_TITLES = sorted({t for p in PRESETS.values() for t in p.get("decision_maker_titles") or []})
+
+
+def plural(word: str) -> str:
+    """'Agency' -> 'agencies'; 'Dental clinic' -> 'dental clinics'; 'Company' -> 'companies'."""
+    w = word.strip().lower()
+    return w[:-1] + "ies" if w.endswith("y") and w[-2:-1] not in "aeiou" else w if w.endswith("s") else w + "s"
+
+
+def kinds_label(profile: dict) -> str:
+    """What this profile's companies are called in a sentence: 'agencies' (one company type),
+    else 'companies'. Taken from the profile, so the wording fits any niche."""
+    types = profile.get("company_types") or []
+    return plural(types[0]["label"]) if len(types) == 1 and types[0].get("label") else "companies"
+
+
+def search_titles(profile: dict, limit: int = 7) -> list[str]:
+    """The titles a LinkedIn search for this profile's decision makers looks for, best first: the
+    top levels it chose (owner, founder, CEO), then its own decision_maker_titles ("Practice
+    Owner"), then its other levels (VP, head...)."""
+    words = {"owner": "owner", "founder": "founder", "ceo": "CEO", "c_level": "chief", "vp": "VP", "head": "head",
+             "director": "director", "manager": "manager"}
+    chosen = [s for s in profile.get("seniority") or [] if s in words]
+    out = [words[s] for s in chosen if s in ("owner", "founder", "ceo")]
+    out += [t for t in profile.get("decision_maker_titles") or [] if t.lower() not in (x.lower() for x in out)]
+    out += [words[s] for s in chosen if s not in ("owner", "founder", "ceo")]
+    return out[:limit] or ["founder", "owner", "CEO"]
+
+
+def keyword_words(profile: dict) -> set[str]:
+    """Every word of the profile's type keywords ('dental clinic' -> dental, clinic): a directory
+    entry using one of them is a company, not a person (match.solo_person)."""
+    return {w for t in profile.get("company_types") or [] for k in t.get("keywords") or [] for w in k.lower().split()}
+
 
 def company_type(profile: dict, key: str | None) -> dict | None:
     return next((t for t in profile["company_types"] if t["key"] == key), None)

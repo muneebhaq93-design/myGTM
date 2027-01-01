@@ -113,8 +113,10 @@ def company_people(conn, company_id: int) -> list[dict]:
 def wrong_group(conn, profile_id: str, limit: int = 50) -> list[dict]:
     """The short "Skipped: wrong group" list: companies the engine found for this profile but
     did not add because they clearly belong to another group, newest first, with the reason."""
+    # One line per company: it is remembered under its website AND its name (engine.remember_not_fit).
     return [dict(r) for r in conn.execute(
-        "SELECT name, reason, checked_on FROM looked_at WHERE profile_id = ? AND kind = 'wrong_group' "
+        "SELECT name, MAX(reason) AS reason, MAX(checked_on) AS checked_on FROM looked_at "
+        "WHERE profile_id = ? AND kind = 'wrong_group' GROUP BY lower(name) "
         "ORDER BY checked_on DESC, name LIMIT ?", (profile_id, limit))]
 
 

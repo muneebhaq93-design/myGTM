@@ -12,11 +12,13 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
-from gtm import db, engine, panels, profiles, queries
+from gtm import db, engine, env, panels, profiles, queries
 from gtm.config import DEMO
-from gtm.ui import apply_theme, card, icebreaker_button, page_header, stat_card, text, type_badge
+from gtm.ui import (apply_theme, card, getting_started, icebreaker_button, need_a_profile, page_header, page_link,
+                    stat_card, text, type_badge)
 
 apply_theme()
+need_a_profile()   # these pages work inside one profile: none yet = a pointer to Define ICP
 conn = db.connect()
 today = date.today().isoformat()
 profile = profiles.active()   # this page shows only this profile's workspace
@@ -24,6 +26,7 @@ pid_profile = profile["id"]
 
 page_header("Today", f"{profile['name']} · {date.today():%A %d %B}. Send requests by hand on LinkedIn, "
             "then tick them off here.")
+getting_started("today")   # for a new user: which of the four first steps they are on
 
 # ---- The shared 24-hour connection counter (every profile: one LinkedIn account) ----------
 panels.connection_counter()
@@ -177,28 +180,36 @@ go, info, free = st.columns([1.3, 3.4, 1.3], vertical_alignment="center")
 no_credits = free.toggle("No Tavily credits", key="find_free",
                          help="Search only the free sources (no Tavily people, news, job ads or phrases).")
 # The one line under the button: this profile's numbers, and the Tavily account's credits.
-info.markdown(text(f"Added today: {stats['added_today']} · Queued: {waiting} · "
-                   f"Tavily credits left: {left}", "sub"),
+tavily_part = (f"Tavily credits left: {left}" if env.key("TAVILY_API_KEY") else "Tavily: no key yet (see Setup)")
+info.markdown(text(f"Added today: {stats['added_today']} · Queued: {waiting} · {tavily_part}", "sub"),
               unsafe_allow_html=True)
 spend = 0 if waiting >= per_run or no_credits else engine.may_spend(profile)
+# A profile with no finder yet and nobody queued has nowhere to find people: say so, point to Sources.
+nowhere = not profiles.finders_on(profile) and not waiting
 pressed = go.button("Find new people", type="primary", icon=":material/person_search:", width="stretch",
-                    disabled=not profiles.active_file())
+                    disabled=not profiles.active_file() or nowhere)
+if nowhere:
+    st.info("This profile has no finders yet, so there is nowhere to find people. Choose some on Sources "
+            "(Discover sources, or paste a directory page).")
+    page_link("views/sources.py", "Go to Sources")
 # Said BEFORE pressing: whether this press can spend Tavily credits.
 cost = ("Free: enough people are queued." if waiting >= per_run else
         f"Only {waiting} queued, so it will search after using them. "
         + (f"**This may spend up to {spend} Tavily credits.**" if spend else "No Tavily credits will be spent."))
 if DEMO:
-    cost = f"Demo mode: adds the {waiting} made-up people waiting; nothing is searched."
+    cost = (f"Demo mode: {waiting} made-up people are waiting; a search only reads made-up pages on this "
+            "computer (nothing goes online, no credits).")
 st.caption(f"Each press adds up to {per_run} new people to {profile['name']}, best first: people already "
            f"queued first (free), and only when the queue is empty a new search. {cost} "
            f"Tavily this month: {engine.tavily_used_text(cached)} of {cached['limit']} used, "
            f"{left} left for My GTM{source_note}.")
 if pressed:
     with st.status("Finding new people…", expanded=True) as status:
-        if waiting < per_run and not DEMO:
+        if waiting < per_run:
             st.write(f"{waiting} found earlier. Searching for more; this can take a few minutes.")
         # Demo mode never searches: it only adds the made-up people who are waiting.
-        result = engine.find_new_people(conn, profile, tavily_on=not no_credits, search=not DEMO)
+        # In demo mode the "search" only reaches the made-up web on this computer (gtm/offline.py).
+        result = engine.find_new_people(conn, profile, tavily_on=not no_credits)
         status.update(label=f"{len(result.people)} new people added to Today", state="complete")
     st.session_state.pop("tavily_status", None)   # read the real count again after the press
     st.session_state["last_find"] = {

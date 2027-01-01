@@ -2,25 +2,22 @@
 their executive officers. Free, official, and dated (the filing date).
 
 The SEC asks every automated tool to give a contact email in its User-Agent, so this source
-only runs when SEC_CONTACT_EMAIL is set in .env (see .env.example)."""
+only runs when SEC_CONTACT_EMAIL is set in .env (see .env.example).
+
+Where the filings come from: EDGAR's DAILY INDEX files (one per business day, every form filed
+that day), which the SEC's robots.txt allows. The "latest filings" page under /cgi-bin is not
+used: robots.txt disallows it. The newest days are read first until there are enough Form D
+filings; a pause between requests keeps to the SEC's fair-access rules (web.HOST_DELAYS)."""
 import re
 import xml.etree.ElementTree as ET
+from datetime import date, timedelta
 
 from . import Lead, Person, Signal, SkipSource, web
 from .. import env
 
-LATEST_URL = ("https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=D&company=&dateb="
-              "&owner=include&count={count}&output=atom")
-# The SEC only accepts these counts (anything else, e.g. 1, is answered with "400 Invalid count").
-ALLOWED_COUNTS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 500]
-ATOM = "{http://www.w3.org/2005/Atom}"
-
-
-def latest_url(count: int) -> str:
-    """The URL of the newest Form D filings, with the smallest allowed count that is >= count."""
-    return LATEST_URL.format(count=next((c for c in ALLOWED_COUNTS if c >= count), ALLOWED_COUNTS[-1]))
 # Filings by investment funds, trusts and the like are not companies you network with.
-FUND_WORDS = re.compile(r"\b(fund|funds|l\.?p\.?|lp|trust|capital partners|holdings|reit|spv|series [ivx]+)\b", re.I)
+FUND_WORDS = re.compile(r"\b(fund|funds|l\.?p\.?|lp|trust|capital partners|holdings|reit|spv|series [ivx]+|"
+                        r"a series of|co-?inv\w*|opportunity [ivx0-9]+)\b", re.I)
 # Form D industry groups that are not operating companies you would network with: every
 # Banking & Financial Services group (including pooled investment funds) and every Real Estate
 # group. Only operating companies (technology, health care, business services...) become leads.
@@ -51,24 +48,6 @@ def headers() -> dict:
     if not email:
         raise SkipSource("SEC Form D skipped: add SEC_CONTACT_EMAIL to .env (the SEC asks for a contact email)")
     return {"User-Agent": f"my-gtm personal research {email}"}
-
-
-def parse_latest(atom_xml: str) -> list[dict]:
-    """The newest Form D filings: name, filing date, index page and primary_doc.xml link.
-    Funds and amendments to funds are left out."""
-    root = ET.fromstring(atom_xml)
-    out = []
-    for e in root.iter(f"{ATOM}entry"):
-        title = e.findtext(f"{ATOM}title") or ""
-        summary = e.findtext(f"{ATOM}summary") or ""
-        link = e.find(f"{ATOM}link")
-        m = re.match(r"D(?:/A)? - (.+?) \((\d+)\)", title)
-        if not m or link is None or "Item 3C" in summary or FUND_WORDS.search(m.group(1)):
-            continue
-        index = link.get("href", "")
-        out.append({"name": m.group(1).strip(), "filed": (e.findtext(f"{ATOM}updated") or "")[:10],
-                    "index_url": index, "doc_url": index.rsplit("/", 1)[0] + "/primary_doc.xml"})
-    return out
 
 
 def _title_case(name: str) -> str:
@@ -117,12 +96,51 @@ def parse_form(xml_text: str, filing: dict) -> Lead | None:
     return lead
 
 
-def fetch(http, max_filings: int = 40) -> list[Lead]:
+DAILY_INDEX = "https://www.sec.gov/Archives/edgar/daily-index/{year}/QTR{quarter}/form.{day}.idx"
+ARCHIVES = "https://www.sec.gov/Archives/"
+# The folder of daily index files: one cheap page that always exists (check-keys asks for it).
+DAILY_INDEX_HOME = "https://www.sec.gov/Archives/edgar/daily-index/"
+# "D                Acme Software Inc.                     2168204     20261228    edgar/data/2168204/0002168204-26-000001.txt"
+INDEX_LINE = re.compile(r"^(D|D/A)\s{2,}(.+?)\s{2,}(\d+)\s+(\d{8})\s+(edgar/data/\S+?/(\d{10}-\d{2}-\d{6})\.txt)\s*$")
+
+
+def daily_index_url(day: date) -> str:
+    return DAILY_INDEX.format(year=day.year, quarter=(day.month - 1) // 3 + 1, day=day.strftime("%Y%m%d"))
+
+
+def parse_daily_index(text: str) -> list[dict]:
+    """The Form D filings in one daily index file (amendments and funds left out): name, filing
+    date, index page and primary_doc.xml link."""
+    out = []
+    for line in (text or "").splitlines():
+        m = INDEX_LINE.match(line)
+        if not m or m.group(1) != "D" or FUND_WORDS.search(m.group(2)):
+            continue
+        cik, accession, day = m.group(3), m.group(6), m.group(4)
+        folder = f"{ARCHIVES}edgar/data/{cik}/{accession.replace('-', '')}/"
+        out.append({"name": m.group(2).strip(), "filed": f"{day[:4]}-{day[4:6]}-{day[6:]}",
+                    "index_url": f"{folder}{accession}-index.htm", "doc_url": f"{folder}primary_doc.xml"})
+    return out
+
+
+def latest_filings(http, h: dict, wanted: int, today: date | None = None, days_back: int = 7) -> list[dict]:
+    """The newest Form D filings from the last few daily index files (today's appears only once
+    the day is over; weekends have none)."""
+    day, out = today or date.today(), []
+    for _ in range(days_back):
+        r = web.get(http, daily_index_url(day), headers=h)
+        if r.ok:
+            out += parse_daily_index(r.text)
+            if len(out) >= wanted:
+                break
+        day -= timedelta(days=1)
+    return out
+
+
+def fetch(http, max_filings: int = 40, today: date | None = None) -> list[Lead]:
     h = headers()
-    r = web.get(http, latest_url(100), headers=h)
-    r.raise_for_status()
     leads = []
-    for filing in parse_latest(r.text)[:max_filings]:
+    for filing in latest_filings(http, h, max_filings, today)[:max_filings]:
         doc = web.get(http, filing["doc_url"], headers=h)
         if doc.ok:
             lead = parse_form(doc.text, filing)

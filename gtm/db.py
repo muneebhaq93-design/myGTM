@@ -30,7 +30,7 @@ DB_PATH = DEMO_RUN / "demo.db" if DEMO else ROOT / "data" / "pipeline.db"
 # (gtm/profiles.py), so nothing about one person's ICP is built into the code.
 FUNDING_STATUSES = ["funded", "bootstrapped", "unknown"]
 # One-click reasons for "Not a fit" (saved with the person, shown on the People page).
-SKIP_REASONS = ["Wrong size", "Wrong region", "Not GTM", "Inactive", "Other"]
+SKIP_REASONS = ["Wrong size", "Wrong region", "Wrong kind of company", "Inactive", "Other"]
 STATUSES = ["To connect", "Request sent", "Connected", "Engaging",
             "Follow up", "In conversation", "Skip"]
 

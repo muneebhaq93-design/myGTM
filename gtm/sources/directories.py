@@ -53,6 +53,10 @@ def _text(fragment: str) -> str:
 
 
 def _polite_get(http, url: str):
+    """A directory request: never one its robots.txt disallows, at most one a second per site."""
+    from . import access
+    if not access.robots_allows(http, url):
+        raise PermissionError(f"robots.txt does not allow {url}")
     host = urlparse(url).hostname or ""
     wait = DELAY_SECONDS - (time.monotonic() - _last_request.get(host, -1e9))
     if wait > 0:
@@ -141,7 +145,7 @@ def _total(page: str) -> int:
 def next_page(page: str, url: str) -> str:
     """The list's next page ('?page=2', '?6053ed9d_page=2'), or ''."""
     now = int((re.search(r"page=(\d+)", url) or [None, 1])[1])
-    for href in re.findall(r'href="([^"]*[?&][\w-]*page=(\d+)[^"]*)"', page):
+    for href in re.findall(r"""href=["']([^"']*[?&][\w-]*page=(\d+)[^"']*)["']""", page):
         if int(href[1]) == now + 1:
             return urljoin(url, html.unescape(href[0]))
     return ""

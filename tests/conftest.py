@@ -59,6 +59,11 @@ def no_real_keys_no_internet_no_claude(tmp_path_factory, monkeypatch):
     (folder / "active.txt").write_text("example.yaml\n", encoding="utf-8")
     monkeypatch.setattr(profiles, "PROFILES_DIR", folder)
 
+    # No test ever waits for a site's pause between requests, and robots.txt is read afresh.
+    from gtm.sources import access, web
+    monkeypatch.setattr(web, "wait", lambda seconds: None)
+    monkeypatch.setattr(access, "_robots", {})
+
     real_db_connect = db.connect
 
     def guarded_connect(path=db.DB_PATH, *a, **kw):

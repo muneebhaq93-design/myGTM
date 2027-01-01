@@ -20,7 +20,7 @@ import pandas as pd
 import streamlit as st
 
 from gtm import about_me, claude, clean, env, icp_ai, library, profiles
-from gtm.ui import apply_theme, card, page_header, text
+from gtm.ui import apply_theme, card, page_header, text, getting_started
 
 apply_theme()
 saved = profiles.list_profiles()
@@ -30,6 +30,7 @@ TEMPLATE = "template"   # "+ New profile" started from a copy of the shipped exa
 
 page_header("Define ICP", "Who you want to meet: the same standard filters for everyone, "
             "whatever your goal. The engine, the score and every page follow the active profile.")
+getting_started("define_icp")   # for a new user: which of the four first steps they are on
 if not saved:
     st.info("Welcome to My GTM. Start by describing who you want to meet: pick a goal, "
             "describe your ICP or fill in the filters, then save.")
@@ -42,7 +43,7 @@ def start_draft(choice: str, goal: str = "job_seeker") -> None:
         draft = profiles.from_template()
     elif choice == NEW:
         draft = profiles.new_profile(goal, "")
-        draft["company_types"] = [profiles.new_company_type("type1", "Company", "Founder")]
+        draft["company_types"] = [profiles.new_company_type("type1", "Company", "Decision maker")]
     else:
         draft = profiles.load(choice)
     st.session_state["icp_draft"] = draft
@@ -160,7 +161,7 @@ else:
 a, b = st.columns([3, 1.3])
 a.text_input("Profile name", value=draft["name"], key=k("name"), placeholder="e.g. SEO clients in the UK")
 b.text_input("Short name", value=draft.get("short_name") or "", key=k("short_name"), max_chars=20,
-             placeholder="e.g. Agencies", help="Used in the 24-hour connection counter on Today.")
+             placeholder="e.g. Clinics", help="Used in the 24-hour connection counter on Today.")
 
 # ---- 2. Plain English -> filters (Claude) ---------------------------------------------------
 with card("icp_english"):
@@ -248,7 +249,7 @@ def range_picked(i: int) -> None:
 def add_type() -> None:
     p = collect()
     n = len(p["company_types"]) + 1
-    p["company_types"].append(profiles.new_company_type(f"type{n}", f"Company type {n}", "Founder"))
+    p["company_types"].append(profiles.new_company_type(f"type{n}", f"Company type {n}", "Decision maker"))
     redraw(p)
 
 
@@ -261,9 +262,9 @@ def remove_type(i: int) -> None:
 for i, t in enumerate(draft["company_types"]):
     with card(f"icp_type_{i}"):
         a, b, bt, c = st.columns([2, 2, 2, 1], vertical_alignment="bottom")
-        a.text_input("Kind of company", value=t["label"], key=k(f"t{i}_label"), placeholder="e.g. Agency")
+        a.text_input("Kind of company", value=t["label"], key=k(f"t{i}_label"), placeholder="e.g. Dental clinic")
         b.text_input("A person there is called", value=t["person_label"], key=k(f"t{i}_person"),
-                     placeholder="e.g. Agency owner")
+                     placeholder="e.g. Clinic owner")
         types = list(library.BUSINESS_TYPES)
         bt.selectbox("Business type", types, index=types.index(t.get("business_type") or "other"),
                      key=k(f"t{i}_business"), format_func=lambda b: library.BUSINESS_TYPES[b],
@@ -274,7 +275,7 @@ for i, t in enumerate(draft["company_types"]):
         a, b = st.columns(2)
         a.multiselect("Type / industry keywords", t["keywords"], default=t["keywords"], key=k(f"t{i}_keywords"),
                       accept_new_options=True, placeholder="Type a word and press Enter",
-                      help="Words a company's description would contain (any of them). E.g. clay agency, saas.")
+                      help="Words a company's description would contain (any of them). E.g. dental clinic, family dentist.")
         b.multiselect("Countries / regions", sorted(set(clean.COMMON_REGIONS) | set(t["regions"])),
                       default=t["regions"], key=k(f"t{i}_regions"), accept_new_options=True,
                       placeholder="Anywhere", help="Empty = anywhere. Nordics, DACH, Benelux and GCC count as their countries.")
@@ -326,14 +327,13 @@ with card("icp_person"):
                   help="VP, Head, Director and Manager only count in these functions. "
                        "Owners, founders and C-level always count.")
     titles = draft.get("decision_maker_titles") or []
-    st.multiselect("Also counts as a decision maker (job titles)", sorted(set(titles) | {
-                       "Co-founder", "Managing Partner", "Partner", "Principal", "Managing Director"}),
+    st.multiselect("Also counts as a decision maker (job titles)", sorted(set(titles) | set(profiles.SUGGESTED_TITLES)),
                    default=titles, key=k("extra_titles"), accept_new_options=True, placeholder="e.g. Partner, Principal",
                    help="On top of the seniority above, for this profile only. A whole-word match: \"Partner\" "
                         "counts, but not with a junior word in the title (\"Partner Manager\", \"Channel Partner Lead\").")
     a, b = st.columns(2)
     a.multiselect("Job ads that count as a hiring signal", draft["hiring_keywords"], default=draft["hiring_keywords"],
-                  key=k("hiring"), accept_new_options=True, placeholder="e.g. revops, seo, copywriter")
+                  key=k("hiring"), accept_new_options=True, placeholder="e.g. office manager, seo, copywriter")
     b.multiselect("Rule out companies that mention", draft["exclusions"], default=draft["exclusions"],
                   key=k("exclusions"), accept_new_options=True, placeholder="e.g. staffing")
     a, b = st.columns(2)

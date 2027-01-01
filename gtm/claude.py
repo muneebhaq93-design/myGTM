@@ -17,7 +17,12 @@ class ClaudeUnavailable(Exception):
 
 def ask(prompt: str, tools: list[str] | None = None) -> str:
     """Send the prompt to `claude -p` (on stdin) and return its answer as text.
-    tools: Claude Code tools it may use for this one answer, e.g. ["WebSearch"] (none otherwise)."""
+    tools: Claude Code tools it may use for this one answer, e.g. ["WebSearch"] (none otherwise).
+    In demo mode the answer is a made-up one (gtm/offline.py): the real Claude is never used."""
+    from . import config
+    if config.DEMO:
+        from .offline import demo_answer
+        return demo_answer(prompt, tools)
     exe = shutil.which("claude")
     if not exe:
         raise ClaudeUnavailable("Claude Code is not installed on this computer (see the Setup page).")

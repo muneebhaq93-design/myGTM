@@ -13,7 +13,7 @@ import pandas as pd
 import streamlit as st
 
 from gtm import connections, db, panels, profiles, queries
-from gtm.ui import apply_theme, page_header
+from gtm.ui import apply_theme, page_header, getting_started
 
 apply_theme()
 conn = db.connect()
@@ -27,6 +27,7 @@ if queries.all_people(conn, profiles.CHECK_THESE):  # waiting on the People page
 
 page_header("All profiles", f"{date.today():%A %d %B}. Every profile side by side. Read only: "
             "switch profile in the sidebar to work on one.")
+getting_started("")   # for a new user: which of the four first steps they are on
 
 # ---- The shared 24-hour connection counter ---------------------------------------------------
 panels.connection_counter()

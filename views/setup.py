@@ -10,10 +10,11 @@ Keys are never shown on the page, only whether one is saved.
 import streamlit as st
 
 from gtm import db, env, keys, profiles
-from gtm.ui import apply_theme, card, page_header
+from gtm.ui import apply_theme, card, page_header, getting_started
 
 apply_theme()
 page_header("Setup", "Two minutes, once. Everything here is free. You can come back any time from the menu.")
+getting_started("setup")   # for a new user: which of the four first steps they are on
 
 LINKS = {
     "tavily": "https://app.tavily.com",

@@ -1,0 +1,28 @@
+# Demo mode's made-up Claude answers (gtm/offline.py): the first answer whose "match" text (or all
+# of a list of texts) is in the request. The real Claude is never used in demo mode.
+- match: ["PUBLIC directories or lists", "- Dental clinic:"]     # Discover sources, the dental demo profile
+  answer:
+    sources:
+      - {name: "US Family Dentists (made up)", url: "https://dentists.example.com/list/texas", companies: 7,
+         names_founders: true, note: "Independent family dental clinics, with the practice owner"}
+      - {name: "Clinic Ratings (made up)", url: "https://clinicratings.example.com/dentists", companies: 5000,
+         names_founders: false, note: "Reviews of dental clinics"}
+      - {name: "Dental Guide (made up)", url: "https://dentalguide.example.com/clinics", companies: 300,
+         names_founders: false, note: "A clinic guide whose robots.txt asks robots to stay out"}
+- match: ["PAGE TEXT:", "Bright Smile Family Dental"]     # reading page 1 of the made-up list
+  answer:
+    companies:
+      - {name: "Bright Smile Family Dental", website: "brightsmile.example.com", location: "Austin, TX",
+         about: "Family dentistry, cleanings and implants", people: [{name: "Ana Placeholder", title: "Practice Owner"}]}
+      - {name: "Oakview Dental Care", website: "oakview.example.com", location: "Denver, CO", about: "Family dental care",
+         people: [{name: "Ben Sample", title: "Principal Dentist"}]}
+      - {name: "Lakeside Smiles", website: "lakesidesmiles.example.com", location: "Toronto, ON", about: "", people: []}
+      - {name: "SmileCorp Dental Group", website: "smilecorp.example.com", location: "Dallas, TX", about: "", people: []}
+      - {name: "ToothTrack", website: "toothtrack.example.com", location: "", about: "Practice management software", people: []}
+      - {name: "Phantom Dental Studio", website: "phantom.example.com", location: "Austin, TX",
+         about: "Not on the page: Claude made it up, so My GTM drops it", people: []}
+- match: ["PAGE TEXT:", "Cedar Park Dentistry"]           # reading page 2
+  answer:
+    companies:
+      - {name: "Cedar Park Dentistry", website: "cedarpark.example.com", location: "Cedar Park, TX", about: "", people: []}
+      - {name: "Maple Street Dental", website: "maplestreet.example.com", location: "", about: "Gentle family dentist", people: []}

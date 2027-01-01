@@ -47,7 +47,7 @@ def check_sec(http) -> tuple[str, str]:
         headers = sec.headers()
     except SkipSource:
         return "missing", "add SEC_CONTACT_EMAIL to .env (the SEC asks automated tools for a contact email)"
-    url = sec.latest_url(10)   # the smallest list the SEC allows (10 filings)
+    url = sec.DAILY_INDEX_HOME   # one small page under /Archives, which the SEC's robots.txt allows
     try:
         r = web.get(http, url, headers=headers)
     except Exception as e:

@@ -17,10 +17,10 @@ from urllib.parse import urlparse
 from . import claude, library
 
 # Sites My GTM has a reader for: a URL containing the text -> the finder (a signal library source).
+# (Smartlead, Apollo and YC's own pages are not here: their terms forbid automated reading, so a
+# suggestion of theirs is a paste source.)
 READERS = {"clay.com/experts": "clay_partners", "clay.com/en/experts": "clay_partners",
-           "smartlead.ai/certified-partners": "smartlead_partners", "smartlead.ai/partner": "smartlead_partners",
-           "instantly.ai/experts": "instantly_experts", "apollo.io/certified-partners": "apollo_partners",
-           "ycombinator.com/companies": "yc"}
+           "instantly.ai/experts": "instantly_experts", "yc-oss.github.io": "yc"}
 NEVER = ("linkedin.com", "lnkd.in")
 
 
@@ -82,16 +82,33 @@ def discover(profile: dict) -> list[dict]:
     return parse_reply(claude.ask(build_prompt(profile), tools=["WebSearch"]))
 
 
-def keep(profile: dict, picked: list[dict]) -> dict:
-    """The profile with your ticked suggestions: readable ones switch their finder on, the rest
-    join its paste sources (with their link). Returns a changed copy; save it with profiles.save."""
-    p = {**profile, "sources": dict(profile["sources"]), "paste_sources": list(profile.get("paste_sources") or [])}
-    have = {s["url"] for s in p["paste_sources"]}
+def keep(profile: dict, picked: list[dict], conn=None, http=None) -> tuple[dict, list[dict]]:
+    """The profile with your ticked suggestions, and what happened to each:
+      - a site with a built-in reader switches that finder on
+      - another list that MAY be read (claude_reader.may_read: robots.txt, no anti-bot wall,
+        terms) becomes a list "read by Claude" for this profile
+      - the rest become paste sources, with the reason
+    Returns (a changed copy of the profile, [{name, how, why}]). Save it with profiles.save."""
+    from .sources import claude_reader
+    p = {**profile, "sources": dict(profile["sources"]), "paste_sources": list(profile.get("paste_sources") or []),
+         "claude_sources": list(profile.get("claude_sources") or [])}
+    have = {s["url"] for s in p["paste_sources"] + p["claude_sources"]}
+    done = []
     for s in picked:
+        entry = {"name": s["name"], "url": s["url"], "companies": s["companies"], "names_founders": s["names_founders"],
+                 "note": s["note"], "added_on": date.today().isoformat()}
         if s["how"] == "finder" and s["finder"] in library.SOURCES:
             p["sources"][s["finder"]] = True
-        elif s["url"] not in have:
-            p["paste_sources"].append({"name": s["name"], "url": s["url"], "companies": s["companies"],
-                                       "names_founders": s["names_founders"], "note": s["note"],
-                                       "added_on": date.today().isoformat()})
-    return p
+            done.append({"name": s["name"], "how": "finder", "why": "My GTM has a reader for it"})
+            continue
+        if s["url"] in have:
+            continue
+        ok, why = claude_reader.may_read(conn, http, s["url"]) if conn is not None else (False, "not checked")
+        if ok:
+            p["claude_sources"].append({**entry, "checked": why})
+            p["sources"]["claude_read"] = True
+            done.append({"name": s["name"], "how": "read by Claude", "why": why})
+        else:
+            p["paste_sources"].append({**entry, "why_paste": why})
+            done.append({"name": s["name"], "how": "paste", "why": why})
+    return p, done

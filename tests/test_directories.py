@@ -84,25 +84,39 @@ def test_a_partner_page_gives_the_agencys_own_website_not_a_booking_link():
     assert found == {"website": "https://brightkeel.example", "location": "Dublin, Ireland"}
 
 
-def test_three_directories_one_run_no_duplicates_every_listing_kept(tmp_path, monkeypatch):
+def test_directories_whose_terms_forbid_it_are_never_read(tmp_path):
+    """Smartlead and Apollo forbid automated tools in their terms: not one request, and the run
+    says why. Instantly allows it and is read."""
     p = agency_profile()
     p["sources"].update(clay_partners=False, tavily=False, smartlead_partners=True, instantly_experts=True,
                         apollo_partners=True)
     conn, web = db.connect(tmp_path / "t.db"), directory_web()
     out = engine.run(conn, p, cfg={}, http=web, today=TODAY)
-    companies = {c["name"]: c for c in queries.all_companies(conn, "agencies")}
-    # Brightkeel is in Smartlead AND Apollo: one company, both listings kept.
-    assert sorted(companies) == ["Brightkeel", "Mira Lang", "Quillmark"]
+    assert not any("smartlead.ai" in u or "apollo.io" in u for u in web.asked)
+    assert any("Smartlead certified partners (paste only): not read, because its terms forbid" in l for l in out.log)
+    assert any("Apollo" in l and "not read" in l for l in out.log)
+    assert sorted(c["name"] for c in queries.all_companies(conn, "agencies")) == ["Mira Lang", "Quillmark"]
+
+
+def test_two_directories_one_company_every_listing_kept(tmp_path, monkeypatch):
+    """Brightkeel is in the Clay directory AND an Instantly expert: one company, both listings."""
+    p = agency_profile()
+    p["sources"].update(clay_partners=True, tavily=False, instantly_experts=True)
+    web = directory_web()
+    web.pages["https://instantly.ai/experts"] = INSTANTLY_1.replace(
+        '<h4 fs-list-field="name">Quillmark</h4>', '<h4 fs-list-field="name">Brightkeel</h4><p fs-list-field="title">Clay agency.</p>'
+        '<a href="/experts/brightkeel">View</a><h4 fs-list-field="name">Quillmark</h4>')
+    web.pages["https://instantly.ai/experts/brightkeel"] = '<a href="https://brightkeel.example">Site</a>'
+    monkeypatch.setattr(clay, "fetch", lambda http, today=None: [Lead(
+        name="Brightkeel", source="clay_partners", source_url="https://clay.example/brightkeel",
+        website="https://brightkeel.example", what_they_do="Clay solutions partner. A Clay agency")])
+    monkeypatch.setattr(clay, "partner_location", lambda http, url: "US")
+    conn = db.connect(tmp_path / "t.db")
+    engine.run(conn, p, cfg={}, http=web, today=TODAY)
+    assert [c["name"] for c in queries.all_companies(conn, "agencies")].count("Brightkeel") == 1
     listed = [r[0] for r in conn.execute("SELECT value FROM facts f JOIN companies c ON c.id = f.company_id "
                                          "WHERE c.name = 'Brightkeel' AND f.field = 'listed_in' ORDER BY value")]
-    assert listed == ["Apollo certified partners", "Smartlead certified partners"]
-    people = {(x["name"], x["role"], x["company"]) for x in queries.all_people(conn, "agencies")}
-    assert ("Rosa Lindqvist", "Founder", "Brightkeel") in people                          # from the Smartlead card
-    assert ("Mira Lang", "unknown", "Mira Lang") in people                               # a solo consultant
-    # Lumenfold (Berlin) and Dunefold (450 people) do not fit: rejected before any credit.
-    steps = {s["company"]: s for s in queries.last_run(conn, "agencies")["steps"]}
-    assert steps["Lumenfold"]["outcome"] == steps["Dunefold"]["outcome"] == "rejected before spending"
-    assert not any("smartlead.ai/partner/rosa" in u for u in web.asked[web.asked.index("https://www.smartlead.ai/partner/rosa-lindqvist") + 1:])
+    assert listed == ["Clay partner directory", "Instantly experts"]
 
 
 def test_the_directories_are_finders_any_profile_can_switch_on():
@@ -133,12 +147,15 @@ def test_smartlead_partners_loaded_by_scrolling_come_from_the_sitemap(tmp_path):
 
 
 class ShuffledWeb(FakeWeb):
-    """A list that comes back in a different order on each visit (as Apollo's does)."""
+    """A list that comes back in a different order on each visit (as Apollo's does). Its
+    robots.txt is not there (allowed), and is not counted as a visit."""
     def __init__(self, visits):
         super().__init__()
         self.visits = visits
 
     def get(self, url, **kw):
+        if url.endswith("/robots.txt"):
+            return Page("", url, 404)
         self.asked.append(url)
         return Page(self.visits.pop(0) if self.visits else "", url)
 

@@ -54,7 +54,7 @@ def test_the_shipped_profile_works_as_before():
         "funding": (183, 60), "hiring": (30, 55), "new_service": (60, 35), "client_win": (60, 35),
         "news": (60, 25), "founder_posts": (60, 30)}
     # Finders added to the library later start OFF in an existing profile (nothing turns on by surprise).
-    later = {"openstreetmap", "smartlead_partners", "instantly_experts", "apollo_partners"}
+    later = {"openstreetmap", "smartlead_partners", "instantly_experts", "apollo_partners", "claude_read"}
     assert not any(p["sources"][k] for k in later) and all(v for k, v in p["sources"].items() if k not in later)
     assert [t["business_type"] for t in p["company_types"]] == ["agency", "startup"]
 
@@ -257,7 +257,9 @@ def test_the_tavily_count_comes_from_the_account(tmp_path, monkeypatch):
     assert engine.tavily_status(conn, http=object(), cfg={})["from_account"] is False
 
 
-def test_sec_urls_use_a_count_the_sec_accepts():
+def test_sec_addresses_are_ones_the_secs_robots_txt_allows():
+    """Every SEC address My GTM asks for is under /Archives (robots.txt disallows /cgi-bin)."""
+    from datetime import date
     from gtm.sources import sec
-    assert "count=10&" in sec.latest_url(1) and "count=100&" in sec.latest_url(100) and "count=500&" in sec.latest_url(900)
-    assert all(f"count={c}&" in sec.latest_url(c) for c in sec.ALLOWED_COUNTS)
+    for url in (sec.DAILY_INDEX_HOME, sec.daily_index_url(date(2026, 12, 28)), sec.ARCHIVES):
+        assert url.startswith("https://www.sec.gov/Archives/") and "cgi-bin" not in url

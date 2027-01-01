@@ -39,9 +39,9 @@ Reply with ONLY one JSON object, no other text, in exactly this shape:
   "company_types": [            // 1 to 3 kinds of company they described
     {{
       "key": "short_lowercase_key",
-      "label": "Short label, e.g. Agency",
+      "label": "Short label, e.g. Dental clinic",
       "business_type": "one of: {business}",
-      "person_label": "What a person there is called, e.g. Agency owner",
+      "person_label": "What a person there is called, e.g. Clinic owner",
       "keywords": ["3 to 12 words or short phrases a company description would contain"],
       "regions": ["countries or regions, e.g. US, UK, Germany, Nordics; [] = anywhere"],
       "headcount_min": null or a whole number,

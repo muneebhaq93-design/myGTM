@@ -1,0 +1,36 @@
+# A made-up demo profile outside GTM: an SEO freelancer who wants to meet the owners of US dental
+# clinics. It starts with NO finders: in the demo, open Sources > Discover sources to choose some.
+name: "Demo: SEO freelancer, US dental clinics"
+short_name: Dental
+goal: service_provider
+description: "I am a freelance SEO writer. I want to meet the owners of independent family dental clinics in the US
+  (2-50 people), especially ones that just opened a location or added a service."
+about_me:
+  what_i_do: Freelance SEO writer for health practices (a made-up demo persona)
+  what_i_want: New clients among independent dental clinics
+  topics: [Local SEO, Google reviews, Patient-friendly content]
+  stay_away: [Clinical advice]
+  proof: ["Example: doubled a made-up clinic's booking requests"]
+  tone: friendly
+company_types:
+  - key: dental_clinic
+    label: Dental clinic
+    person_label: Clinic owner
+    business_type: local
+    keywords: [dental clinic, dentist, dentistry, dental care, family dental]
+    regions: [US]
+    headcount_min: 2
+    headcount_max: 50
+    include_unknown_size: true
+    include_unknown_country: false
+    funding_stages: [bootstrapped, pre_seed, seed, series_a, series_b, series_c_plus, funded_other, unknown]
+seniority: [owner, founder, ceo]
+functions: [marketing, growth]
+decision_maker_titles: [Co-founder, Practice Owner, Principal, Managing Partner, Partner, Managing Director]
+people_per_run: 10
+max_people_per_company: 2
+signals:
+  new_service: {use: true, fresh_days: 60, points: 35}
+  new_location: {use: true, fresh_days: 120, points: 45}
+  news: {use: true, fresh_days: 60, points: 25}
+sources: {tavily: true, company_pages: true}

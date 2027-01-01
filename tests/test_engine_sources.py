@@ -44,14 +44,11 @@ def test_clay_directory_page_data():
 
 
 def test_sec_form_d():
-    atom = """<feed xmlns="http://www.w3.org/2005/Atom">
-      <entry><title>D - Halvorsen Analytics Inc. (0009876543) (Filer)</title>
-        <link href="https://www.sec.gov/Archives/edgar/data/9876543/000987654326000007/0009876543-26-000007-index.htm"/>
-        <summary>Filed: 2026-12-23</summary><updated>2026-12-23T17:27:30-05:00</updated></entry>
-      <entry><title>D - Big Growth Fund II, LP (0000000001) (Filer)</title><link href="https://x/y-index.htm"/>
-        <summary>Item 3C: Investment Company Act</summary><updated>2026-12-23T10:00:00-05:00</updated></entry>
-    </feed>"""
-    filings = sec.parse_latest(atom)
+    index = ("D                Halvorsen Analytics Inc.                                      9876543     20261223    "
+             "edgar/data/9876543/0009876543-26-000007.txt\n"
+             "D                Big Growth Fund II, LP                                        0000001     20261223    "
+             "edgar/data/1/0000000001-26-000001.txt\n")
+    filings = sec.parse_daily_index(index)
     assert [f["name"] for f in filings] == ["Halvorsen Analytics Inc."]         # the fund is left out
     assert filings[0]["doc_url"].endswith("/000987654326000007/primary_doc.xml")
     lead = sec.parse_form((FIX / "sec_form_d.xml").read_text(encoding="utf-8"), filings[0])

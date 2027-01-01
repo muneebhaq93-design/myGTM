@@ -287,14 +287,14 @@ def score(profile: dict, company: dict, signals: list[dict], today=None,
     return min(100, round(total)), []
 
 
-# Words that show a directory entry is a company, not a person ("Lumen Growth X", "Dune Liftoff").
+# Words that show a directory entry is a company, not a person ("Saltmarsh Group", "Dune Labs").
+# General business words only; each profile adds the words of its own keywords (solo_person).
 COMPANY_WORDS = {"agency", "group", "labs", "lab", "studio", "studios", "partners", "consulting", "consultancy",
-                 "solutions", "growth", "gtm", "ops", "revops", "media", "digital", "marketing", "sales", "ventures",
-                 "capital", "systems", "works", "co", "inc", "llc", "ltd", "hq", "ai", "io", "global", "collective",
-                 "company", "outbound", "leads", "lead", "pipeline", "engine", "revenue", "data", "automation",
-                 "automations", "the", "and", "&", "x", "liftoff", "launch", "scale", "lift", "flow", "stack",
-                 "tech", "technologies", "services", "experts", "consultants", "advisors", "network", "clay",
-                 "unlock", "playbook", "playbooks", "academy", "school", "hub", "club"}
+                 "solutions", "media", "digital", "marketing", "sales", "ventures", "capital", "systems", "works",
+                 "co", "inc", "llc", "ltd", "hq", "ai", "io", "global", "collective", "company", "the", "and", "&", "x",
+                 "tech", "technologies", "services", "experts", "consultants", "advisors", "network", "academy",
+                 "school", "hub", "club", "clinic", "clinics", "practice", "centre", "center", "care", "health",
+                 "dental", "law", "legal", "firm", "shop", "store", "foods", "restaurant", "cafe", "growth"}
 
 
 # Evidence in the directory's own text that the entry IS one person.
@@ -303,7 +303,7 @@ _PERSONAL_ROLE = re.compile(r"\b(?:expert|consultant|advisor|adviser|freelancer|
 _A_TEAM = re.compile(r"\b(?:we|we're|we’re|our team|our clients|agency|firm|consultancy|company|studio)\b", re.I)
 
 
-def solo_person(name: str, text: str = "") -> str:
+def solo_person(name: str, text: str = "", extra_company_words: set[str] | frozenset = frozenset()) -> str:
     """The person's name when a directory lists a solo consultant under their own name, else ''.
     The name must look like a person's (2-3 capitalised words, no company words) AND the
     directory's text must say it is one person: they speak as "I" ("I help B2B companies..."),
@@ -317,7 +317,8 @@ def solo_person(name: str, text: str = "") -> str:
     for part in [name] + re.split(r"\s+[–—|-]\s+", name or "")[1:]:
         words = part.strip().split()
         if (2 <= len(words) <= 3 and all(re.fullmatch(r"[A-ZÀ-Þ][a-zà-ÿ'’-]+(?:[A-Z][a-zà-ÿ'’-]+)?", w) for w in words)
-                and not COMPANY_WORDS & {w.lower() for w in words} and looks_like_a_name(part)):
+                and not (COMPANY_WORDS | set(extra_company_words)) & {w.lower() for w in words}
+                and looks_like_a_name(part)):
             return part.strip()
     return ""
 

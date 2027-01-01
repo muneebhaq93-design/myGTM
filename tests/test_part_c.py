@@ -91,7 +91,7 @@ def test_check_keys(monkeypatch):
         ("ok", "25 of 1000 searches used this month")
     assert keys.check_tavily(Fake(401))[0] == "failed"
     assert keys.check_companies_house(Fake(401))[0] == "failed"
-    assert keys.check_sec(Fake(200))[0] == "ok"
+    assert keys.check_sec(Fake(200)) == ("ok", "the SEC accepts our requests (https://www.sec.gov/Archives/edgar/daily-index/)")
 
 
 @pytest.fixture

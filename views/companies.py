@@ -6,9 +6,10 @@ import pandas as pd
 import streamlit as st
 
 from gtm import db, panels, profiles, queries
-from gtm.ui import apply_theme, card, page_header, status_badge, text, type_badge
+from gtm.ui import apply_theme, card, page_header, status_badge, text, type_badge, need_a_profile
 
 apply_theme()
+need_a_profile()   # these pages work inside one profile: none yet = a pointer to Define ICP
 conn = db.connect()
 profile = profiles.active()   # the company types come from your ICP profile
 companies = queries.all_companies(conn, profile["id"])   # this profile's workspace only
@@ -17,7 +18,7 @@ page_header("Companies", f"{len(companies)} companies found. Discovery starts he
 
 # ---- Filters -----------------------------------------------------------------------------
 # Companies the engine found for this profile but did not add, because they clearly belong
-# to another group (for example a SaaS company in an agency profile).
+# to another group (another kind of business than this profile is for).
 skipped_group = queries.wrong_group(conn, profile["id"])
 if skipped_group:
     with st.expander(f"Skipped: wrong group ({len(skipped_group)})"):

@@ -54,6 +54,14 @@ def demo_profiles(run_dir: Path, data_dir: Path) -> dict[str, dict]:
         wanted = yaml.safe_load(f)
     by_type = {}
     for w in wanted:
+        if w.get("profile"):   # a profile written in full (e.g. the dental one), not a copy of the example
+            with open(Path(data_dir) / w["profile"], encoding="utf-8") as f:
+                p = profiles.with_defaults(yaml.safe_load(f))
+            p.update(file=w["file"], id=Path(w["file"]).stem)
+            profiles.save(p, run_dir / "profiles")
+            for t in p["company_types"]:
+                by_type[t["key"]] = profiles.load(w["file"], run_dir / "profiles")
+            continue
         p = copy.deepcopy(template)
         p.update(file=w["file"], id=Path(w["file"]).stem, name=w["name"], short_name=w["short_name"])
         p["company_types"] = [t for t in template["company_types"] if t["key"] == w["company_type"]]

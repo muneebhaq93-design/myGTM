@@ -32,7 +32,9 @@ enriched fact keeps its source URL and a code-set confidence label.
 - **Tests never read the real `.env`, keys, internet or Claude**: `tests/conftest.py` (autouse)
   swaps `env.ENV_FILE`, removes the key variables, blocks `requests.Session.send`, outside sockets
   (`socket.connect`/`getaddrinfo`, loopback allowed for Streamlit) and `subprocess.Popen`, and stubs
-  `icp_ai.fill_filters` and `claude.ask`. Fake every answer (FakeHttp, fixtures).
+  `icp_ai.fill_filters` and `claude.ask`. Fake every answer (FakeHttp, fixtures). It also empties
+  `access._robots` and makes `web.wait` a no-op for every test. Demo-mode tests use `offline.DemoWeb`
+  and `offline.demo_answer`.
 
 ## Layout
 - `gtm/db.py` SQLite schema (companies, people, signals, facts, history) and helpers (data/pipeline.db, not committed)
@@ -45,13 +47,19 @@ enriched fact keeps its source URL and a code-set confidence label.
   profile except `profiles/example.yaml` (the owner's own profile and About me stay private); tests
   load `example.yaml`, never the owner's file
 - `gtm/demo.py` demo mode (`python -m gtm demo`): builds `data/demo/run/demo.db` from the made-up
-  `data/demo/*.csv` (dates as "days ago", recent requests as "hours ago") with two demo profiles
-  (`data/demo/profiles.yaml`, copies of the example with one company type each) and an empty `.env`, then opens the
+  `data/demo/*.csv` (dates as "days ago", recent requests as "hours ago") with three demo profiles
+  (`data/demo/profiles.yaml`: two copies of the example with one company type each, plus the non-GTM
+  `dental_profile.yaml` written in full, no finders) and an empty `.env`, then opens the
   dashboard with `MYGTM_DEMO=1` (`config.DEMO` points `db.DB_PATH`, `profiles.PROFILES_DIR` and
-  `env.ENV_FILE` at that folder; Find new people never searches). Never opens `data/pipeline.db`
+  `env.ENV_FILE` at that folder). Never opens `data/pipeline.db`
+- `gtm/offline.py` demo mode's made-up web and Claude: with `config.DEMO`, `web.session()` is a `DemoWeb`
+  (pages only from `data/demo/web.yaml` + `data/demo/web/`, anything else 404; `{{date-N}}` = N days
+  ago) and `claude.ask` answers from `data/demo/claude.yaml` (`match` texts); nothing goes online, the
+  real Claude is never started. Demo data names only `*.example.com` sites (`tests/test_demo.py`)
 - `gtm/engine.py` the engine run; `gtm/match.py` fit / decision maker / freshness / score rules;
   `gtm/sources/` yc, clay, hubspot, sec, hn, ats, funding, companies_house, tavily, site (company
-  pages), web (safe fetching); `gtm/env.py` reads free keys from `.env` (see `.env.example`)
+  pages), directories, pasted, claude_reader (lists read by Claude), access (may a site be read),
+  web (safe fetching); `gtm/env.py` reads free keys from `.env` (see `.env.example`)
 - `gtm/signal_library.yaml` (read by `gtm/library.py`) every signal and source we can really fetch:
   name, description, sources, fetcher, default fresh_days/points, cost, business types it fits
 - `gtm/sources/osm.py` OpenStreetMap (Overpass, free, no key) local businesses + opening signals
@@ -113,18 +121,58 @@ enriched fact keeps its source URL and a code-set confidence label.
   cannot change); a company that fails costs 0 credits. Founder search only without a decision maker;
   news only WITH one. `tavily.not_news_reason` / `about_company`: real news only. Every run is logged
   (`runs`, `run_steps`, kind find / re-check / paste / founders; `queries.last_run`).
-- **Agency directories** (`gtm/sources/directories.py`): Smartlead (sitemap for cards loaded by scroll),
-  Instantly, Apollo (read until its stated total); list and partner pages cached a week
-  (`directory_cache`), `DELAY_SECONDS` between requests; merged by domain or name, every listing kept
-  as a `listed_in` fact; a single-kind directory gives the profile's matching company type.
+- **Directories** (`gtm/sources/directories.py`): Clay and Instantly are read; Smartlead and Apollo are
+  **paste only** (`terms: forbids` + `terms_clause` in the library, never fetched); list and partner
+  pages cached a week (`directory_cache`), `DELAY_SECONDS` between requests, `_polite_get` checks
+  robots.txt; merged by domain or name, every listing kept as a `listed_in` fact; a single-kind
+  directory gives the profile's matching company type.
 - **People rules:** `site.short_title` (never a word from a sentence), `tavily.names_company` (company
   in the snippet's Name - Title - Company part), `linkedin.search_query`, `match.solo_person` (needs
   evidence from the directory text), `people_check` (`recheck-people`).
 - **Countries:** also ISO codes (`clean.COUNTRY_CODES`), contact page / footer / phone code
   (`site.place_in_text`, `site.phone_country`); per type `include_unknown_country` (-10 points).
-- **Sources page** (`views/sources.py`): paste box, `discover` (Claude Code with `tools=["WebSearch"]`;
-  readable only via `discover.READERS`, never LinkedIn), `engine.find_founders` (10 per press, known
-  country only, not again within 30 days), `queries.source_counts`.
+- **Sources page** (`views/sources.py`): paste box, `discover` (Claude Code with `tools=["WebSearch"]`,
+  never LinkedIn); `discover.keep` = a built-in reader (`discover.READERS`: Clay, Instantly, yc-oss)
+  switches its finder on, else `access.may_read` -> `claude_sources` (read by Claude), else
+  `paste_sources` with `why_paste`; `engine.find_founders` ("Find decision makers for saved
+  {kinds_label} with nobody", 10 per press, known country only, not again within 30 days);
+  per-profile feed switches (`profile["feeds"]`); `queries.source_counts`.
+
+## Site rules (robots.txt, terms, walls)
+- **Check before reading** (`gtm/sources/access.py`): `robots_allows` (cached per site in `_robots`; a
+  Crawl-delay goes into `web.HOST_DELAYS`; no robots.txt = allowed) before every finder fetch, company
+  website page (`site.read`, `found["blocked"]`) and directory page. `source_allowed(http, key)` per
+  finder (library `terms: forbids` or robots.txt) in `engine.gather`; log "not read, because ...".
+  `may_read` (robots + anti-bot wall / page built by script + Terms link text, cached a week) for
+  lists. `never` / `DO_NOT_READ` (LinkedIn, Clutch, G2, social sites, databases, Smartlead, Apollo,
+  YC's own pages, BetaKit, TechCrunch) are never fetched.
+- **Every finder records its check** in `signal_library.yaml` (`check_url`, `terms_note`); a new
+  reader needs its robots.txt and terms read first.
+- **Lists read by Claude** (`claude_reader`): list page + next pages (`MAX_PAGES` 5), one request a
+  second, pages cached a week, `claude.ask(prompt)` without tools, `claude_reads_per_run` (config.yaml
+  `engine:`, default 3); `parse_reply` keeps only names in the page text and websites on the page;
+  leads have source `claude_read` and a `found_by` fact "Read by Claude: {list}".
+- **Feeds**: `config.yaml` `funding_feeds` are `{url, read, note}` (the key is `read:`, because YAML
+  reads `on:` as True); TechCrunch and BetaKit `read: false` (terms); `engine.feeds` / `feeds_on`
+  (profile `feeds` overrides, robots.txt still decides).
+- **SEC**: only `/Archives` addresses (EDGAR daily index, `sec.latest_filings`; `check-keys` asks for
+  `sec.DAILY_INDEX_HOME`); never `/cgi-bin` (robots.txt disallows it). YC: only the yc-oss community
+  list, never ycombinator.com pages.
+
+## Any niche, any new user
+- **No niche words in the code or pages**: labels from the profile (`profiles.plural`, `kinds_label`),
+  neutral `db.SKIP_REASONS` ("Wrong kind of company"), neutral `match.COMPANY_WORDS`;
+  `tests/test_any_niche.py` checks the pages hold no agency/GTM words.
+- **Goal presets carry `decision_maker_titles`** (new profiles only; a file without the field gets
+  `[]`, so existing profiles are unchanged); `profiles.search_titles` feeds the LinkedIn people search.
+- **A new profile starts with only `profiles.HELPERS` on** (tavily, company_pages); `profiles.finders_on`
+  = its finders + paste sources. No finders and no queue = Today's button is off with a pointer to Sources.
+- **Getting started** (`ui.getting_started`): Setup (.env exists) > Define ICP (a profile) > Sources
+  (`finders_on`) > Today (anyone with a date_added), on Setup, Define ICP, Sources, Today and All
+  profiles; gone when all four are done. `ui.need_a_profile` stops profile pages with none;
+  `ui.page_link` falls back to text when a page is opened on its own (tests).
+- **New location** is one rule (`clean.NEW_LOCATION`) for news (`tavily.kind_of`) and blog posts
+  (`site.blog_signals`).
 - **Connection counter:** `people.request_sent_at` (UTC) is set when Request sent goes on and
   cleared when it goes off; rolling 24 hours, exactly 24 hours old = out; limit and amber point
   in `config.yaml` (`connections:`); at the limit the switch asks to confirm
@@ -171,7 +219,8 @@ enriched fact keeps its source URL and a code-set confidence label.
   shown by the account yet); `tavily.sync_usage` subtracts what the account caught up. Show
   "52 + 9 this session = 61" (`engine.tavily_used_text`); read the account again at the end of a run.
 - **SEC Form D: operating companies only** (`sec.is_operating_company`): no funds, banking/financial
-  or real estate industry groups; `python -m gtm remove-funds` cleans saved ones.
+  or real estate industry groups; `python -m gtm remove-funds` cleans saved ones. Read from the daily
+  index (see Site rules).
 - **OpenStreetMap data needs its credit**: "Map data © OpenStreetMap contributors" (sidebar, README).
 - **The Tavily count shown anywhere is the account's** (`engine.tavily_status`, free usage endpoint,
   which also corrects the database count); say so when it falls back to the local count.

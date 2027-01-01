@@ -1,7 +1,7 @@
 company,kind,title,detail,url,days_ago,source
 Brightpath Outbound,hiring,Hiring GTM Engineer,Job ad on their careers page,https://jobs.example.com/brightpath/gtm-engineer,3,demo
 Brightpath Outbound,client_win,New client: a UK payroll software company,Case study on their blog,https://brightpath.example.com/blog/payroll-case-study,12,demo
-Clayworks Studio,new_service,Launched a Clay enrichment audit,New service page,https://clayworks.example.com/services/audit,6,demo
+Kilnworth Studio,new_service,Launched a Clay enrichment audit,New service page,https://kilnworth.example.com/services/audit,6,demo
 Northstar RevOps,hiring,Hiring RevOps Consultant,Job ad on their careers page,https://jobs.example.com/northstar/revops-consultant,8,demo
 Pipeline Pilots,news,Named a top lead generation agency in Canada,Industry list,https://news.example.com/top-agencies-canada,20,demo
 Fjord Growth,founder_posts,Posts about outbound in the Nordics,Weekly posts by the founder,https://fjordgrowth.example.com/blog,5,demo

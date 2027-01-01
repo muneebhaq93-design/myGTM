@@ -86,7 +86,7 @@ def test_hand_written_file_with_missing_parts_still_loads(tmp_path):
     assert profiles.problems(p) == []
     assert p["signals"]["news"]["fresh_days"] == 60                 # default filled in
     assert p["signals"]["hiring"]["use"] is False                  # unlisted signals stay off
-    assert p["company_types"][0]["person_label"] == "Cafe founder"
+    assert p["company_types"][0]["person_label"] == "Cafe decision maker"
     assert not any(p["sources"].values())                          # a finder not listed never runs
 
 

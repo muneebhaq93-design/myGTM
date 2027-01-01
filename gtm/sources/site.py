@@ -203,8 +203,8 @@ def phone_country(page_html: str) -> str:
 
 
 def blog_signals(page_html: str, page_url: str) -> list[Signal]:
-    """Blog or news links whose link text says launch / new service / partner / client win,
-    and whose link holds a real date (e.g. /2026/12/08/...)."""
+    """Blog or news links whose link text says launch / new service / partner / client win /
+    a new location, and whose link holds a real date (e.g. /2026/12/08/...)."""
     out = []
     for href, label in re.findall(r'<a[^>]+href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', page_html or "", re.S | re.I):
         label = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", label))).strip()
@@ -214,6 +214,8 @@ def blog_signals(page_html: str, page_url: str) -> list[Signal]:
             continue
         if re.search(r"case study|client|wins?|selected by|partners? with", label, re.I):
             kind = "client_win"
+        elif re.search(clean.NEW_LOCATION, label, re.I):
+            kind = "new_location"
         elif re.search(r"launch|introduc|new service|now offer|partner|badge|certified|expand", label, re.I):
             kind = "new_service"
         else:
@@ -244,6 +246,10 @@ def read(http, website: str, company: str = "", max_pages: int = 6, extra_titles
     home = website if website.startswith("http") else f"https://{website}"
     found = {"description": "", "founded_year": None, "headcount": "", "tech_stack": [], "people": [],
              "signals": [], "boards": [], "pages": [], "location": "", "location_from": ""}
+    from . import access
+    if not access.robots_allows(http, home):   # the site asks automated readers to stay away
+        found["blocked"] = "its robots.txt does not allow it"
+        return found
     try:
         r = web.get(http, home)
     except Exception:
@@ -255,6 +261,8 @@ def read(http, website: str, company: str = "", max_pages: int = 6, extra_titles
              **subpages(r.text, r.url)}
     htmls = {"home": r.text}
     for kind, url in list(pages.items())[1:max_pages]:
+        if not access.robots_allows(http, url):
+            continue
         try:
             sub = web.get(http, url)
             if sub.ok:

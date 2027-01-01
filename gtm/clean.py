@@ -7,6 +7,13 @@
 """
 import re
 
+# A new branch, office, clinic or shop, in a news headline or a company's own blog post (shared by
+# sources/tavily.kind_of and sources/site.blog_signals): "opens a second clinic", "grand opening",
+# "expands to a second location", "our new office".
+NEW_LOCATION = (r"opens? (?:a |an |its |their |our )?(?:new|second|third|fourth)|grand opening|now open\b|"
+                r"(?:new|second|third|fourth|another) (?:clinic|office|branch|location|store|shop|studio|practice|"
+                r"restaurant|site)")
+
 # ---- Headcount ------------------------------------------------------------------
 
 # The usual company-size ranges (the same ones LinkedIn and most data tools use).

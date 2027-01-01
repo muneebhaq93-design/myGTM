@@ -16,7 +16,7 @@ import re
 from urllib.parse import urlparse
 
 from . import Lead, Person, Signal, SkipSource, web
-from .. import db, env
+from .. import clean, db, env
 from ..linkedin import search_link
 
 API = "https://api.tavily.com/search"
@@ -101,17 +101,18 @@ def parse_people(results: list[dict], company: str, website: str = "") -> list[P
     return people
 
 
-def people(http, conn, company: str, limits: dict, website: str = "") -> list[Person]:
-    results = search(http, conn, f'"{company}" founder OR CEO OR owner OR "managing director" site:linkedin.com/in',
-                     limits, max_results=8)
+def people(http, conn, company: str, limits: dict, website: str = "", titles: list[str] | None = None) -> list[Person]:
+    """A LinkedIn search-result search for the company's decision makers, by the profile's titles
+    (profiles.search_titles: e.g. owner OR founder OR "Practice Owner")."""
+    words = " OR ".join(f'"{t}"' if " " in t else t for t in (titles or ["founder", "CEO", "owner", "managing director"]))
+    results = search(http, conn, f'"{company}" {words} site:linkedin.com/in', limits, max_results=8)
     return parse_people(results, company, website)
 
 
 # ---- Dated news ------------------------------------------------------------------------
 
 KINDS = [("client_win", r"case study|client win|wins? (?:a |the )?(?:contract|client|account)|partners? with|selected by"),
-         ("new_location", r"opens? (?:a |its |their )?(?:new|second|third)|grand opening|now open\b|"
-                          r"new (?:clinic|office|branch|location|store|shop|studio|practice|restaurant|site)"),
+         ("new_location", clean.NEW_LOCATION),
          ("new_service", r"launch|introduc|unveil|new service|now offers|partner(?:ship)? program|expands? into"),
          ("founder_posts", r"podcast|interview|episode|keynote|webinar|fireside")]
 

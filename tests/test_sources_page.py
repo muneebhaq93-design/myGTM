@@ -11,7 +11,7 @@ from test_agency_finding import agency_profile
 
 ROOT = Path(__file__).parent.parent
 REPLY = json.dumps({"sources": [
-    {"name": "Smartlead certified partners", "url": "https://www.smartlead.ai/certified-partners", "companies": 105,
+    {"name": "Instantly experts", "url": "https://instantly.ai/experts", "companies": 87,
      "names_founders": True, "note": "Outbound agencies"},
     {"name": "Clutch: B2B lead generation agencies", "url": "https://clutch.co/agencies/lead-generation", "companies": "400",
      "names_founders": False, "note": "Reviews of agencies"},
@@ -24,7 +24,7 @@ REPLY = json.dumps({"sources": [
 def test_claudes_suggestions_are_checked_by_code():
     found = discover.parse_reply("Here you go:\n" + REPLY)
     assert [(s["name"], s["how"], s["finder"]) for s in found] == [
-        ("Smartlead certified partners", "finder", "smartlead_partners"),
+        ("Instantly experts", "finder", "instantly_experts"),
         ("Clutch: B2B lead generation agencies", "paste", "")]
     assert found[1]["companies"] == 400 and found[0]["names_founders"] is True
 
@@ -43,12 +43,12 @@ def test_discover_asks_claude_with_web_search(monkeypatch):
 
 def test_keeping_switches_readable_finders_on_and_saves_the_rest_as_paste_sources():
     p = agency_profile()
-    p["sources"]["smartlead_partners"] = False
-    kept = discover.keep(p, discover.parse_reply(REPLY))
-    assert kept["sources"]["smartlead_partners"] is True
+    p["sources"]["instantly_experts"] = False
+    kept, _ = discover.keep(p, discover.parse_reply(REPLY))          # no check possible here: paste
+    assert kept["sources"]["instantly_experts"] is True
     assert [s["url"] for s in kept["paste_sources"]] == ["https://clutch.co/agencies/lead-generation"]
     assert p.get("paste_sources") is None                              # the original profile is not changed
-    assert len(discover.keep(kept, discover.parse_reply(REPLY))["paste_sources"]) == 1   # never twice
+    assert len(discover.keep(kept, discover.parse_reply(REPLY))[0]["paste_sources"]) == 1   # never twice
 
 
 def test_counts_per_source(tmp_path):
@@ -94,7 +94,7 @@ def test_the_sources_page_discovers_and_keeps(tmp_path, monkeypatch):
     assert keep.label == "Keep 2 for Agencies"
     keep.click().run()
     saved = profiles.load("agencies.yaml", folder)
-    assert saved["sources"]["smartlead_partners"] and saved["paste_sources"][0]["url"].startswith("https://clutch.co")
+    assert saved["sources"]["instantly_experts"] and saved["paste_sources"][0]["url"].startswith("https://clutch.co")
 
 
 def test_the_paste_box_is_on_sources_not_today(tmp_path, monkeypatch):
@@ -105,7 +105,7 @@ def test_the_paste_box_is_on_sources_not_today(tmp_path, monkeypatch):
     assert "Paste a directory page" not in (ROOT / "views" / "today.py").read_text(encoding="utf-8")
 
 
-# ---- Find founders for saved agencies with nobody ------------------------------------------------
+# ---- Find decision makers for saved companies with nobody ------------------------------------------------
 
 def saved_agencies(conn):
     from gtm.sources import Person  # noqa: F401
@@ -132,7 +132,7 @@ def test_find_founders_spends_one_credit_each_up_to_ten_and_never_twice(tmp_path
     monkeypatch.setattr(env, "key", lambda name: "tvly-test" if name == "TAVILY_API_KEY" else "")
     asked = []
 
-    def people(http, conn_, company, limits, website=""):
+    def people(http, conn_, company, limits, website="", titles=None):
         db.use_search(conn_, "tavily")
         asked.append(company)
         return [Person("Tom Becker", "Co-founder", "https://www.google.com/search?q=x")] if company == "Brightkeel" else []

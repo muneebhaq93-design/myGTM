@@ -1,6 +1,6 @@
 name,website,company_type,country,headcount,founded_year,funding_status,last_funding,tech_stack,what_they_do,found_days_ago
 Brightpath Outbound,https://brightpath.example.com,agency,UK,14,2019,bootstrapped,,"HubSpot, Clay",An outbound agency that books meetings for B2B software teams,20
-Clayworks Studio,https://clayworks.example.com,agency,US,9,2022,bootstrapped,,"Clay, Smartlead",A Clay agency building enrichment and outbound workflows,18
+Kilnworth Studio,https://kilnworth.example.com,agency,US,9,2022,bootstrapped,,"Clay, Smartlead",A Clay agency building enrichment and outbound workflows,18
 Northstar RevOps,https://northstar-revops.example.com,agency,Ireland,12,2018,bootstrapped,,"HubSpot, Salesforce",A RevOps consultancy for scaling B2B teams,18
 Pipeline Pilots,https://pipelinepilots.example.com,agency,Canada,22,2017,bootstrapped,,HubSpot,A lead generation agency for SaaS companies,15
 Fjord Growth,https://fjordgrowth.example.com,agency,Sweden,8,2021,bootstrapped,,"Clay, HubSpot",A growth agency for Nordic B2B startups,15
